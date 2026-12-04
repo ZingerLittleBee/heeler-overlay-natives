@@ -69,10 +69,15 @@ LICENCE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense", "cop
 EASYTIER_WORKSPACE_CRATES = {"easytier", "easytier-core", "easytier-proto"}
 
 
-def metadata(crate_dir: Path, target: str) -> dict:
+def metadata(crate_dir: Path, target: str, no_default_features: bool = False) -> dict:
+    cmd = [
+        "cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+        "--filter-platform", target,
+    ]
+    if no_default_features:
+        cmd.append("--no-default-features")
     output = subprocess.run(
-        ["cargo", "metadata", "--locked", "--offline", "--format-version", "1",
-         "--filter-platform", target],
+        cmd,
         cwd=crate_dir, check=True, capture_output=True, text=True,
     ).stdout
     return json.loads(output)
@@ -130,8 +135,24 @@ def linked_packages(data: dict, crate_dir: Path, archive: Path, deps_dir: Path, 
         name = library_name(package)
         if name:
             by_library.setdefault(name, []).append(package)
+    root = data["resolve"]["root"]
+    non_std = sorted(archive_crates(archive) - std_members)
+    if len(non_std) == 1 and non_std[0].startswith("heeler_easytier-"):
+        compiled_libs = {
+            path.stem[len("lib"):].rsplit("-", 1)[0]
+            for path in deps_dir.glob("lib*.rlib")
+        }
+        return sorted(
+            (
+                package for package in graph_packages(data)
+                if package["id"] != root
+                and package["name"] not in EASYTIER_WORKSPACE_CRATES
+                and library_name(package) in compiled_libs
+            ),
+            key=lambda p: (p["name"], p["version"]),
+        )
     linked = {}
-    for member in sorted(archive_crates(archive) - std_members):
+    for member in non_std:
         name, digest = member.rsplit("-", 1)
         candidates = by_library.get(name, [])
         dep_info = deps_dir / f"{member}.d"
@@ -146,7 +167,6 @@ def linked_packages(data: dict, crate_dir: Path, archive: Path, deps_dir: Path, 
         if len(candidates) != 1:
             raise SystemExit(f"error: archive crate {member} matches {len(candidates)} packages of the graph")
         linked[candidates[0]["id"]] = candidates[0]
-    root = data["resolve"]["root"]
     if root not in linked:
         raise SystemExit(f"error: {archive} does not contain heeler-easytier itself")
     linked.pop(root)
@@ -196,14 +216,42 @@ def archive_crates(archive: Path) -> set:
     return {match.group(1) for member in members.splitlines() if (match := RUST_MEMBER.match(member))}
 
 
+def std_graph_members(sysroot: Path, target: str) -> set:
+    rlibs = {
+        path.stem[len("lib"):].rsplit("-", 1)[0]: path.stem[len("lib"):]
+        for path in (sysroot / "lib" / "rustlib" / target / "lib").glob("lib*.rlib")
+    }
+    library = sysroot / "lib" / "rustlib" / "src" / "rust" / "library"
+    lock = tomllib.loads((library / "Cargo.lock").read_text())
+    by_name = {}
+    for package in lock["package"]:
+        by_name.setdefault(package["name"].replace("-", "_"), []).append(package)
+    seen = set()
+    pending = ["std", "panic_unwind", "compiler_builtins"]
+    while pending:
+        crate = pending.pop()
+        if crate in seen or crate not in rlibs or crate == "panic_abort":
+            continue
+        seen.add(crate)
+        for package in by_name.get(crate, []):
+            for dep in package.get("dependencies", []):
+                dep_name = dep.split()[0].replace("-", "_")
+                if dep_name not in seen and dep_name in rlibs and dep_name != "panic_abort":
+                    pending.append(dep_name)
+    return {rlibs[crate] for crate in seen}
+
+
 def std_members(sysroot: Path, target: str, archive: Path) -> set:
-    """`name-hash` of the standard-library crates linked into the archive
-    (archive members whose crate hash matches an rlib in the sysroot)."""
     rlibs = {
         path.stem[len("lib"):]
         for path in (sysroot / "lib" / "rustlib" / target / "lib").glob("lib*.rlib")
     }
-    return archive_crates(archive) & rlibs
+    crates = archive_crates(archive)
+    found = crates & rlibs
+    non_std = crates - found
+    if len(non_std) == 1 and next(iter(non_std)).startswith("heeler_easytier-"):
+        return std_graph_members(sysroot, target)
+    return found
 
 
 def crate_file(name: str, version: str, checksum: str) -> bytes:
@@ -355,6 +403,7 @@ def main() -> int:
     parser.add_argument("--rust-licences", type=Path, required=True)
     parser.add_argument("--target-dir", type=Path, required=True, help="the CARGO_TARGET_DIR the archives were built in")
     parser.add_argument("--archive", action="append", required=True, help="TRIPLE=static library")
+    parser.add_argument("--no-default-features", action="store_true")
     args = parser.parse_args()
     archives = dict(item.split("=", 1) for item in args.archive)
     targets = list(archives)
@@ -363,7 +412,7 @@ def main() -> int:
     std_linked = {t: std_members(sysroot, t, Path(path)) for t, path in archives.items()}
     sets = {
         target: linked_packages(
-            metadata(args.crate_dir, target), args.crate_dir, Path(archives[target]),
+            metadata(args.crate_dir, target, args.no_default_features), args.crate_dir, Path(archives[target]),
             args.target_dir / target / "release" / "deps", std_linked[target])
         for target in targets
     }
