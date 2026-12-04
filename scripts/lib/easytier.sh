@@ -134,11 +134,13 @@ build_easytier() {
 
         log "cargo build CEasyTier (aarch64-apple-ios)"
         RUSTFLAGS="${remap} -C link-arg=-L${clang_rt_dir} -C link-arg=-lclang_rt.ios" \
-            cargo +"${toolchain}" build --locked --release --lib --target aarch64-apple-ios
+            cargo +"${toolchain}" rustc --locked --release --lib --no-default-features \
+                --target aarch64-apple-ios --crate-type staticlib
         log "cargo build CEasyTier (aarch64-apple-ios-sim)"
         BINDGEN_EXTRA_CLANG_ARGS="--target=arm64-apple-ios${DEPLOYMENT_TARGET}-simulator -isysroot ${sim_sdk}" \
             RUSTFLAGS="${remap} -C link-arg=-L${clang_rt_dir} -C link-arg=-lclang_rt.iossim" \
-            cargo +"${toolchain}" build --locked --release --lib --target aarch64-apple-ios-sim
+            cargo +"${toolchain}" rustc --locked --release --lib --no-default-features \
+                --target aarch64-apple-ios-sim --crate-type staticlib
     )
 
     # LC_BUILD_VERSION platform: 2 = iOS, 7 = iOS Simulator.
@@ -316,6 +318,7 @@ EOF
             --output "${notices}/EasyTier-Rust-crates.txt" \
             --rust-licences "${ROOT_DIR}/${RUST_LICENSE_DIR}" \
             --target-dir "${target_dir}" \
+            --no-default-features \
             --archive "aarch64-apple-ios=${scratch}/device/${EASYTIER_LIBRARY}" \
             --archive "aarch64-apple-ios-sim=${scratch}/simulator/${EASYTIER_LIBRARY}"
     )
@@ -340,7 +343,7 @@ EOF
 - EasyTier licence: LGPL-3.0, linked statically through heeler-easytier (LGPL-3.0-or-later); LGPL-3.0 and GPL-3.0 texts in Notices
 - Rust toolchain: $(rustc +"${EASYTIER_RUST_TOOLCHAIN}" --version)
 - protoc: ${PROTOC_VERSION}, osx-aarch_64 archive sha256 ${PROTOC_SHA256} (code generation only)
-- heeler-easytier: native/easytier, Cargo.lock sha256 $(sha256_of "${ROOT_DIR}/${EASYTIER_CRATE_SOURCE}/Cargo.lock") enforced (--locked); features easytier smoltcp, aes-gcm, dhcp-ipv4, web-client, websocket; release opt-level z, thin LTO, codegen-units 1, panic unwind
+- heeler-easytier: native/easytier, Cargo.lock sha256 $(sha256_of "${ROOT_DIR}/${EASYTIER_CRATE_SOURCE}/Cargo.lock") enforced (--locked); features easytier smoltcp, ring-crypto, dhcp-ipv4, web-client, websocket-client; release opt-level z, fat LTO, codegen-units 1, panic unwind, tracing/log release_max_level_off
 - heeler-easytier post-processing: __LLVM,__bitcode removed, Rust standard-library objects restamped to minos ${DEPLOYMENT_TARGET}, debug sections stripped
 - Rust crates linked: ${crate_count}
 EOF
