@@ -55,9 +55,20 @@ build_zerotier() {
     (
         export ZERO_AR_DATE=1
         local prefix_map="-ffile-prefix-map=${work}=${REMAPPED_WORK_DIR}"
-        local name sdk build_dir library
+        local name sdk ld_platform target sdk_path sdk_version build_dir obj
+        local objects=()
         for name in device simulator; do
-            [[ "${name}" == device ]] && sdk=iphoneos || sdk=iphonesimulator
+            if [[ "${name}" == device ]]; then
+                sdk=iphoneos
+                ld_platform=ios
+                target="arm64-apple-ios${DEPLOYMENT_TARGET}"
+            else
+                sdk=iphonesimulator
+                ld_platform=ios-simulator
+                target="arm64-apple-ios${DEPLOYMENT_TARGET}-simulator"
+            fi
+            sdk_path="$(xcrun --sdk "${sdk}" --show-sdk-path)"
+            sdk_version="$(xcrun --sdk "${sdk}" --show-sdk-version)"
             build_dir="${work}/libzt-${name}"
             log "cmake CZeroTier (${name})"
             env -u CPPFLAGS -u CFLAGS -u CXXFLAGS -u LDFLAGS \
@@ -67,19 +78,38 @@ build_zerotier() {
                     -DCMAKE_OSX_SYSROOT="${sdk}" \
                     -DCMAKE_OSX_ARCHITECTURES=arm64 \
                     -DCMAKE_OSX_DEPLOYMENT_TARGET="${DEPLOYMENT_TARGET}" \
-                    -DCMAKE_BUILD_TYPE=Release \
-                    -DCMAKE_C_FLAGS="${prefix_map}" \
-                    -DCMAKE_CXX_FLAGS="${prefix_map}" \
+                    -DCMAKE_BUILD_TYPE=MinSizeRel \
+                    -DCMAKE_C_FLAGS="${prefix_map} -DLWIP_STATS=0 -fno-common" \
+                    -DCMAKE_CXX_FLAGS="${prefix_map} -DLWIP_STATS=0 -DZT_NO_PEER_METRICS=1 -fno-common -fvisibility-inlines-hidden" \
+                    -DCMAKE_C_FLAGS_MINSIZEREL="-Oz -flto -DNDEBUG -g0 -w -Wno-everything" \
+                    -DCMAKE_CXX_FLAGS_MINSIZEREL="-Oz -flto -DNDEBUG -g0 -w -Wno-everything" \
                     -DBUILD_IOS_FRAMEWORK=True \
                     -DIOS_ARM64=True >/dev/null
-            cmake --build "${build_dir}" --target zt-static --parallel "${JOBS}" >/dev/null
-            # ZeroTierOne's nonfree/ (source-available) must never be compiled in.
+            cmake --build "${build_dir}" \
+                --target zt_pic zto_pic natpmp_pic miniupnpc_pic lwip_pic \
+                --parallel "${JOBS}" >/dev/null
             ! find "${build_dir}" -name '*.o' -path '*nonfree*' | grep -q . \
                 || die "CZeroTier (${name}) compiled code from ZeroTierOne's nonfree/"
-            library="$(find "${build_dir}" -name 'libzt.a' -type f | head -n 1)"
-            [[ -n "${library}" ]] || die "libzt.a was not produced for ${name}"
-            # Drop local symbols and debug info; the zts_* API stays exported.
-            xcrun strip -S -x "${library}" -o "${build_dir}/libzt-stripped.a"
+            objects=()
+            while IFS= read -r obj; do
+                objects+=("${obj}")
+            done < <(find "${build_dir}/CMakeFiles" \
+                \( -path "*/zt_pic.dir/*" -o -path "*/zto_pic.dir/*" \
+                   -o -path "*/natpmp_pic.dir/*" -o -path "*/miniupnpc_pic.dir/*" \
+                   -o -path "*/lwip_pic.dir/*" \) \
+                -name '*.o' | LC_ALL=C sort)
+            [[ "${#objects[@]}" -gt 0 ]] || die "no object files were produced for ${name}"
+            : > "${build_dir}/empty.c"
+            xcrun --sdk "${sdk}" clang -target "${target}" -isysroot "${sdk_path}" \
+                "${prefix_map}" -g0 -c "${build_dir}/empty.c" -o "${build_dir}/empty.o"
+            xcrun --sdk "${sdk}" ld -r -arch arm64 \
+                -platform_version "${ld_platform}" "${DEPLOYMENT_TARGET}" "${sdk_version}" \
+                -exported_symbol "_zts_*" -exported_symbol "_heeler_zt_*" \
+                "${objects[@]}" "${build_dir}/empty.o" -o "${build_dir}/libzt.o"
+            [[ "$(xcrun lipo -archs "${build_dir}/libzt.o")" == "arm64" ]] \
+                || die "CZeroTier (${name}) LTO output is not native arm64 Mach-O"
+            xcrun strip -S -x "${build_dir}/libzt.o"
+            xcrun libtool -static -D -o "${build_dir}/libzt-stripped.a" "${build_dir}/libzt.o"
         done
 
         local frameworks="${work}/Frameworks"
@@ -165,7 +195,7 @@ EOF
 - ZeroTierOne: ${version}, commit ${ZEROTIERONE_COMMIT} (${ZEROTIERONE_REPO})
 - lwIP: commit ${LWIP_COMMIT} (${LWIP_REPO}, STABLE-2_1_x fork)
 - lwIP contrib: commit ${LWIP_CONTRIB_COMMIT} (${LWIP_CONTRIB_REPO})
-- libzt configuration: BUILD_IOS_FRAMEWORK, zt-static, central API disabled, local symbols stripped
+- libzt configuration: BUILD_IOS_FRAMEWORK, MinSizeRel (-Oz -flto lowered to native arm64 Mach-O via ld -r), LWIP_STATS=0, ZT_NO_PEER_METRICS=1, central API disabled, internal symbols hidden and stripped
 - ZeroTier licence: libzt BUSL-1.1, converted to Apache-2.0 on its Change Date (2026-01-01); ZeroTierOne MPL-2.0 (node/, osdep/; nothing from nonfree/ is compiled)
 - libzt metrics: off (zts_init_enable_metrics is never called; patch 0003 starts the saver thread only when enabled)
 - CMake: $(cmake --version | sed -n '1p')
