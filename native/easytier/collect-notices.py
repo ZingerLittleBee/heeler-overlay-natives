@@ -71,16 +71,18 @@ EASYTIER_WORKSPACE_CRATES = {"easytier", "easytier-core", "easytier-proto"}
 
 def metadata(crate_dir: Path, target: str, no_default_features: bool = False) -> dict:
     cmd = [
-        "cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+        "cargo", "metadata", "--locked", "--format-version", "1",
         "--filter-platform", target,
     ]
     if no_default_features:
         cmd.append("--no-default-features")
-    output = subprocess.run(
+    result = subprocess.run(
         cmd,
-        cwd=crate_dir, check=True, capture_output=True, text=True,
-    ).stdout
-    return json.loads(output)
+        cwd=crate_dir, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"error: {' '.join(cmd)} failed ({result.returncode}):\n{result.stderr}")
+    return json.loads(result.stdout)
 
 
 def graph_packages(data: dict) -> list:
