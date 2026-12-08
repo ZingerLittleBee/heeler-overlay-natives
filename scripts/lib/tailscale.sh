@@ -23,11 +23,13 @@ tailscale_fingerprint() {
     echo "go: ${GO_VERSION} ${GO_URL} ${GO_SHA256}"
     echo "tailscale.com: ${LIBTAILSCALE_UPSTREAM_TAILSCALE_VERSION} -> ${TAILSCALE_MODULE_VERSION} ${LIBTAILSCALE_GO_MOD_SHA256} ${LIBTAILSCALE_GO_SUM_SHA256}"
     echo "tailcat: ${TAILCAT_MODULE_VERSION}"
+    echo "tailscale-patches: ${TAILSCALE_PATCHES}"
     echo "goproxy: ${HEELER_NATIVES_GOPROXY:-https://proxy.golang.org}"
     apple_toolchain_fingerprint
     hash_files scripts/build.sh scripts/lib/common.sh scripts/lib/tailscale.sh \
         "${TAILSCALE_GO_FILE}" "${TAILCAT_GO_FILE}" "${TAILSCALE_GO_MOD}" "${TAILSCALE_GO_SUM}" \
         include/CTailscale/CTailscale.h include/CTailscale/module.modulemap
+    hash_tree patches/tailscale
 }
 
 build_tailscale() {
@@ -92,6 +94,25 @@ build_tailscale() {
         local prefix_map="-ffile-prefix-map=${work}=${REMAPPED_WORK_DIR}"
 
         [[ "$(go env GOVERSION)" == "${GO_VERSION}" ]] || die "Go toolchain reports $(go env GOVERSION), expected ${GO_VERSION}"
+
+        local ts_mod_dir
+        ts_mod_dir="$(cd "${source}" && go mod download -json "tailscale.com@${TAILSCALE_MODULE_VERSION}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')"
+        [[ -d "${ts_mod_dir}" ]] || die "tailscale.com module dir not found: ${ts_mod_dir}"
+
+        local ts_work="${work}/tailscale.com"
+        cp -Rc "${ts_mod_dir}" "${ts_work}" 2>/dev/null || cp -R "${ts_mod_dir}" "${ts_work}"
+        chmod -R u+w "${ts_work}"
+        apply_patches "${ROOT_DIR}/patches/tailscale" "${TAILSCALE_PATCHES}" "${ts_work}" "tailscale.com ${TAILSCALE_MODULE_VERSION}"
+
+        local go_work="${work}/go.work"
+        cat > "${go_work}" <<EOF
+go ${GO_VERSION#go}
+
+use (
+	${source}
+	${ts_work}
+)
+EOF
 
         local -a tailscale_tag_list=(
             ios
@@ -196,7 +217,7 @@ build_tailscale() {
             (
                 cd "${source}"
                 env CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="${work}/cc-${name}.sh" \
-                    CGO_CFLAGS="-Os ${prefix_map}" CGO_LDFLAGS="" \
+                    CGO_CFLAGS="-Os ${prefix_map}" CGO_LDFLAGS="" GOWORK="${go_work}" \
                     go build -trimpath -buildvcs=false -tags "${tailscale_tags}" \
                         "${tailscale_gcflags[@]}" \
                         -ldflags "-s -w -buildid=" \
@@ -226,7 +247,7 @@ build_tailscale() {
         (
             cd "${source}"
             env CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="${work}/cc-device.sh" \
-                go list -deps -tags "${tailscale_tags}" \
+                GOWORK=off go list -deps -tags "${tailscale_tags}" \
                     -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . \
                 | awk 'NF == 3' | LC_ALL=C sort -u > "${modules}"
         )
@@ -269,6 +290,7 @@ build_tailscale() {
 - libtailscale: commit ${LIBTAILSCALE_COMMIT} (no release tag; submodule upstream/libtailscale, ${LIBTAILSCALE_REPO})
 - libtailscale addition: ${TAILSCALE_GO_FILE} (sha256 $(sha256_of "${ROOT_DIR}/${TAILSCALE_GO_FILE}")) in package main; exports heeler_tailscale_disable_log_upload (envknob.SetNoLogsNoSupport + logtail.Disable), heeler_tailscale_log_upload_state, and heeler_tailscale_logout (LocalClient.Logout)
 - tailscale.com: ${TAILSCALE_MODULE_VERSION} (libtailscale's go.mod and go.sum replaced by ${TAILSCALE_GO_MOD} sha256 ${LIBTAILSCALE_GO_MOD_SHA256} and ${TAILSCALE_GO_SUM} sha256 ${LIBTAILSCALE_GO_SUM_SHA256}; module hashes verified by that go.sum)
+- tailscale.com patches: ${TAILSCALE_PATCHES}
 - tailcat: ${TAILCAT_MODULE_VERSION} (the github.com/tailscale/tailcat Go module, required by that go.mod)
 - tailcat addition: ${TAILCAT_GO_FILE} (sha256 $(sha256_of "${ROOT_DIR}/${TAILCAT_GO_FILE}")) in package main; exports heeler_tailcat_address_info, heeler_tailcat_open, heeler_tailcat_dial, heeler_tailcat_ping, and heeler_tailcat_close
 - Go toolchain: ${GO_VERSION}, darwin-arm64 archive sha256 ${GO_SHA256}

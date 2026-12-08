@@ -84,7 +84,8 @@ done
 TAILSCALE_SYMBOLS="tailscale_new tailscale_start tailscale_close tailscale_dial
     tailscale_status_json tailscale_errmsg tailscale_set_dir tailscale_set_logfd
     heeler_tailscale_disable_log_upload heeler_tailscale_log_upload_state
-    heeler_tailscale_logout heeler_tailcat_address_info heeler_tailcat_open
+    heeler_tailscale_logout heeler_tailscale_suspend heeler_tailscale_wake
+    heeler_tailcat_address_info heeler_tailcat_open
     heeler_tailcat_dial heeler_tailcat_ping heeler_tailcat_close"
 ZEROTIER_SYMBOLS="zts_init_from_memory zts_node_start zts_node_get_id_pair zts_net_join
     zts_net_leave zts_bsd_socket zts_bsd_connect zts_bsd_poll zts_bsd_close
@@ -127,6 +128,8 @@ int (*const zt_network_reaches)(uint64_t, int, const void *) = heeler_zt_network
 void (*const ts_disable_log_upload)(void) = heeler_tailscale_disable_log_upload;
 int (*const ts_log_upload_state)(void) = heeler_tailscale_log_upload_state;
 int (*const ts_logout)(int, int) = heeler_tailscale_logout;
+int (*const ts_suspend)(tailscale) = heeler_tailscale_suspend;
+int (*const ts_wake)(tailscale, const char *, int) = heeler_tailscale_wake;
 int (*const ts_status)(tailscale, char **) = tailscale_status_json;
 int (*const ts_dial)(tailscale, const char *, const char *, tailscale_conn *) = tailscale_dial;
 int (*const tc_address_info)(const char *, char *, size_t) = heeler_tailcat_address_info;
@@ -191,6 +194,11 @@ for glue in native/tailscale/heeler_tailscale.go native/tailscale/heeler_tailcat
     has "${glue} (sha256 $(sha256_of "${ROOT_DIR}/${glue}"))"
 done
 has "tailscale.com: ${TAILSCALE_MODULE_VERSION}"
+grep -Fxq -- "- tailscale.com patches: ${TAILSCALE_PATCHES}" "${provenance}" || die "PROVENANCE.md does not record the tailscale.com patches"
+for entry in ${TAILSCALE_PATCHES}; do
+    [[ "$(sha256_of "${ROOT_DIR}/patches/tailscale/${entry%%:*}")" == "${entry##*:}" ]] \
+        || die "patches/tailscale/${entry%%:*} does not match sources.lock"
+done
 has "tailcat: ${TAILCAT_MODULE_VERSION}"
 has "native/tailscale/go.mod sha256 ${LIBTAILSCALE_GO_MOD_SHA256}"
 has "native/tailscale/go.sum sha256 ${LIBTAILSCALE_GO_SUM_SHA256}"

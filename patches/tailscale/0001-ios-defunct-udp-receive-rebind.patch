@@ -1,0 +1,29 @@
+--- a/wgengine/magicsock/magicsock.go
++++ b/wgengine/magicsock/magicsock.go
+@@ -1767,6 +1767,26 @@
+ 				if neterror.PacketWasTruncated(err) {
+ 					continue
+ 				}
++				if ok, _ := shouldRebind(err); ok && !c.closing.Load() {
++					if c.networkDown() {
++						select {
++						case <-c.donec:
++							return 0, net.ErrClosed
++						case <-time.After(250 * time.Millisecond):
++						}
++						continue
++					}
++					prev := ruc.currentConn()
++					c.maybeRebindOnError(err)
++					if ruc.currentConn() == prev {
++						select {
++						case <-c.donec:
++							return 0, net.ErrClosed
++						case <-time.After(100 * time.Millisecond):
++						}
++					}
++					continue
++				}
+ 				return 0, err
+ 			}
+ 

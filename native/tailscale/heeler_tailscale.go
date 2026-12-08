@@ -28,6 +28,8 @@ import (
 
 	"tailscale.com/envknob"
 	"tailscale.com/logtail"
+	"tailscale.com/net/netmon"
+	"tailscale.com/net/netns"
 )
 
 // heeler_tailscale_disable_log_upload opts the process out of log uploads:
@@ -56,7 +58,7 @@ func heeler_tailscale_logout(sd C.int, timeoutMillis C.int) C.int {
 	}
 	lc, err := s.s.LocalClient()
 	if err != nil {
-		return s.recErr(err)
+		return heelerRecErr(s, err)
 	}
 	timeout := time.Duration(timeoutMillis) * time.Millisecond
 	if timeout <= 0 {
@@ -64,7 +66,68 @@ func heeler_tailscale_logout(sd C.int, timeoutMillis C.int) C.int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return s.recErr(lc.Logout(ctx))
+	return heelerRecErr(s, lc.Logout(ctx))
+}
+
+var heelerServerMu sync.Mutex
+
+func heelerRecErr(s *server, err error) C.int {
+	heelerServerMu.Lock()
+	defer heelerServerMu.Unlock()
+	return s.recErr(err)
+}
+
+//export heeler_tailscale_suspend
+func heeler_tailscale_suspend(sd C.int) C.int {
+	s := getServer(sd)
+	if s == nil {
+		return C.EBADF
+	}
+	lb := s.s.HeelerLocalBackend()
+	if lb == nil {
+		return 0
+	}
+	lb.SetSuspended(true)
+	if mc := lb.MagicConn(); mc != nil {
+		mc.SetNetworkUp(false)
+	}
+	return 0
+}
+
+//export heeler_tailscale_wake
+func heeler_tailscale_wake(sd C.int, defaultIfname *C.char, networkChanged C.int) C.int {
+	s := getServer(sd)
+	if s == nil {
+		return C.EBADF
+	}
+	netns.SetEnabled(true)
+	if defaultIfname != nil {
+		if name := C.GoString(defaultIfname); name != "" {
+			netmon.UpdateLastKnownDefaultRouteInterface(name)
+		}
+	}
+	lb := s.s.HeelerLocalBackend()
+	if lb == nil {
+		return 0
+	}
+	mc := lb.MagicConn()
+	if mc != nil {
+		if networkChanged != 0 {
+			mc.RebindHard("ios-wake-netchange")
+		} else {
+			mc.RebindSoft()
+		}
+		mc.SetNetworkUp(true)
+	}
+	lb.SetSuspended(false)
+	if networkChanged != 0 {
+		if nm := s.s.HeelerNetMon(); nm != nil {
+			nm.InjectEvent()
+		}
+	} else if mc != nil {
+		go mc.ReSTUN("ios-wake")
+	}
+	return 0
 }
 
 // heeler_tailscale_log_upload_state reports what the Go side sees: bit 0 is
