@@ -85,7 +85,8 @@ TAILSCALE_SYMBOLS="tailscale_new tailscale_start tailscale_close tailscale_dial
     tailscale_status_json tailscale_errmsg tailscale_set_dir tailscale_set_logfd
     heeler_tailscale_disable_log_upload heeler_tailscale_log_upload_state
     heeler_tailscale_logout heeler_tailscale_suspend heeler_tailscale_wake
-    heeler_tailcat_address_info heeler_tailcat_open
+    heeler_tailscale_wait_ready heeler_tailscale_status_json_ex
+    heeler_tailscale_dial_timeout heeler_tailcat_address_info heeler_tailcat_open
     heeler_tailcat_dial heeler_tailcat_ping heeler_tailcat_close"
 ZEROTIER_SYMBOLS="zts_init_from_memory zts_node_start zts_node_get_id_pair zts_net_join
     zts_net_leave zts_bsd_socket zts_bsd_connect zts_bsd_poll zts_bsd_close
@@ -130,6 +131,9 @@ int (*const ts_log_upload_state)(void) = heeler_tailscale_log_upload_state;
 int (*const ts_logout)(int, int) = heeler_tailscale_logout;
 int (*const ts_suspend)(tailscale) = heeler_tailscale_suspend;
 int (*const ts_wake)(tailscale, const char *, int) = heeler_tailscale_wake;
+int (*const ts_wait_ready)(tailscale, uint32_t, char *, size_t) = heeler_tailscale_wait_ready;
+int (*const ts_status_ex)(tailscale, int, char **) = heeler_tailscale_status_json_ex;
+int (*const ts_dial_timeout)(tailscale, const char *, const char *, uint32_t, tailscale_conn *) = heeler_tailscale_dial_timeout;
 int (*const ts_status)(tailscale, char **) = tailscale_status_json;
 int (*const ts_dial)(tailscale, const char *, const char *, tailscale_conn *) = tailscale_dial;
 int (*const tc_address_info)(const char *, char *, size_t) = heeler_tailcat_address_info;
