@@ -18,6 +18,8 @@ extern int heeler_tailscale_log_upload_state(void);
  * the node key, waiting at most timeout_millis. Returns 0 (also when the node
  * was never logged in), -1 with the reason in tailscale_errmsg, or EBADF. */
 extern int heeler_tailscale_logout(int sd, int timeout_millis);
+extern int heeler_tailscale_suspend(tailscale sd);
+extern int heeler_tailscale_wake(tailscale sd, const char *default_ifname, int network_changed);
 
 /*
  * tailcat clients, exported from native/tailscale/heeler_tailcat.go.

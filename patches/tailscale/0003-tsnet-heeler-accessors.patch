@@ -1,0 +1,61 @@
+--- a/tsnet/tsnet.go
++++ b/tsnet/tsnet.go
+@@ -172,6 +172,7 @@
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/tailscale/wireguard-go/tun"
+@@ -353,6 +354,7 @@
+ 	dialer              *tsdial.Dialer
+ 	advertisedServices  map[tailcfg.ServiceName]int
+ 	closeOnce           sync.Once
++	heelerStarted       atomic.Bool
+ }
+ 
+ // FallbackTCPHandler describes the callback which
+@@ -442,6 +444,34 @@
+ 		return nil, err
+ 	}
+ 	return s.localClient, nil
++}
++
++func (s *Server) HeelerLocalBackend() *ipnlocal.LocalBackend {
++	if !s.heelerStarted.Load() {
++		return nil
++	}
++	return s.lb
++}
++
++func (s *Server) HeelerNetMon() *netmon.Monitor {
++	if !s.heelerStarted.Load() {
++		return nil
++	}
++	return s.netMon
++}
++
++func (s *Server) HeelerDialer() *tsdial.Dialer {
++	if !s.heelerStarted.Load() {
++		return nil
++	}
++	return s.dialer
++}
++
++func (s *Server) HeelerShutdownContext() context.Context {
++	if !s.heelerStarted.Load() {
++		return nil
++	}
++	return s.shutdownCtx
+ }
+ 
+ // TestHooks are hooks meant for internal-testing only; they're not stable
+@@ -1031,6 +1061,7 @@
+ 		}
+ 	}()
+ 	closePool.add(s.localAPIListener)
++	s.heelerStarted.Store(true)
+ 	return nil
+ }
+ 
