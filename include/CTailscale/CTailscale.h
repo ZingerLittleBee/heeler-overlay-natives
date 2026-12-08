@@ -20,6 +20,9 @@ extern int heeler_tailscale_log_upload_state(void);
 extern int heeler_tailscale_logout(int sd, int timeout_millis);
 extern int heeler_tailscale_suspend(tailscale sd);
 extern int heeler_tailscale_wake(tailscale sd, const char *default_ifname, int network_changed);
+extern int heeler_tailscale_wait_ready(tailscale sd, uint32_t timeout_ms, char *state_out, size_t state_len);
+extern int heeler_tailscale_status_json_ex(tailscale sd, int include_peers, char **json_out);
+extern int heeler_tailscale_dial_timeout(tailscale sd, const char *network, const char *addr, uint32_t timeout_ms, tailscale_conn *conn_out);
 
 /*
  * tailcat clients, exported from native/tailscale/heeler_tailcat.go.

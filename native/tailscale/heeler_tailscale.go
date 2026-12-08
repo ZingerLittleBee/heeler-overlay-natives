@@ -16,17 +16,24 @@
 package main
 
 // #include <errno.h>
+// #include <stddef.h>
+// #include <stdint.h>
 import "C"
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
+	"unsafe"
 
 	"tailscale.com/envknob"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/logtail"
 	"tailscale.com/net/netmon"
 	"tailscale.com/net/netns"
@@ -75,6 +82,12 @@ func heelerRecErr(s *server, err error) C.int {
 	heelerServerMu.Lock()
 	defer heelerServerMu.Unlock()
 	return s.recErr(err)
+}
+
+func heelerMarkStarted(s *server) {
+	heelerServerMu.Lock()
+	s.started = true
+	heelerServerMu.Unlock()
 }
 
 //export heeler_tailscale_suspend
@@ -126,6 +139,183 @@ func heeler_tailscale_wake(sd C.int, defaultIfname *C.char, networkChanged C.int
 		}
 	} else if mc != nil {
 		go mc.ReSTUN("ios-wake")
+	}
+	return 0
+}
+
+func writeCState(out *C.char, length C.size_t, state string) {
+	if out == nil || length == 0 {
+		return
+	}
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(out)), int(length))
+	n := copy(buf[:len(buf)-1], state)
+	buf[n] = 0
+}
+
+//export heeler_tailscale_wait_ready
+func heeler_tailscale_wait_ready(sd C.int, timeoutMillis C.uint32_t, stateOut *C.char, stateLen C.size_t) C.int {
+	s := getServer(sd)
+	if s == nil {
+		writeCState(stateOut, stateLen, "")
+		return C.EBADF
+	}
+	if s.s.HeelerLocalBackend() == nil {
+		if err := s.s.Start(); err != nil {
+			writeCState(stateOut, stateLen, "")
+			return heelerRecErr(s, err)
+		}
+		heelerMarkStarted(s)
+	}
+	lb := s.s.HeelerLocalBackend()
+	if lb == nil {
+		writeCState(stateOut, stateLen, "")
+		return heelerRecErr(s, errors.New("tailscale backend not started"))
+	}
+
+	isReady := func(st ipn.State, browseURL string) bool {
+		switch st {
+		case ipn.Running:
+			ip4, ip6 := s.s.TailscaleIPs()
+			return (ip4.IsValid() || ip6.IsValid()) && lb.NetMapNoPeers() != nil
+		case ipn.NeedsMachineAuth:
+			return true
+		case ipn.NeedsLogin:
+			if browseURL != "" {
+				return true
+			}
+			if status := lb.StatusWithoutPeers(); status != nil && status.AuthURL != "" {
+				return true
+			}
+			return false
+		default:
+			return false
+		}
+	}
+
+	if cur := lb.State(); isReady(cur, "") {
+		writeCState(stateOut, stateLen, cur.String())
+		return 0
+	}
+
+	timeout := time.Duration(timeoutMillis) * time.Millisecond
+	if timeout <= 0 {
+		timeout = time.Millisecond
+	}
+	baseCtx := s.s.HeelerShutdownContext()
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, timeout)
+	defer cancel()
+
+	var ready bool
+	var finalState ipn.State
+	lb.WatchNotifications(ctx, ipn.NotifyInitialState, nil, func(n *ipn.Notify) bool {
+		var browseURL string
+		if n.BrowseToURL != nil {
+			browseURL = *n.BrowseToURL
+		}
+		cur := lb.State()
+		if isReady(cur, browseURL) {
+			ready = true
+			finalState = cur
+			return false
+		}
+		return true
+	})
+
+	if ready {
+		writeCState(stateOut, stateLen, finalState.String())
+		return 0
+	}
+	cur := lb.State()
+	writeCState(stateOut, stateLen, cur.String())
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return C.ETIMEDOUT
+	}
+	if baseCtx.Err() != nil {
+		return heelerRecErr(s, baseCtx.Err())
+	}
+	return heelerRecErr(s, errors.New("tailscale wait aborted"))
+}
+
+//export heeler_tailscale_status_json_ex
+func heeler_tailscale_status_json_ex(sd C.int, includePeers C.int, jsonOut **C.char) C.int {
+	if jsonOut == nil {
+		panic("status_json_ex passed nil json_out")
+	}
+	*jsonOut = nil
+	s := getServer(sd)
+	if s == nil {
+		return C.EBADF
+	}
+	lb := s.s.HeelerLocalBackend()
+	if lb == nil {
+		if err := s.s.Start(); err != nil {
+			return heelerRecErr(s, err)
+		}
+		heelerMarkStarted(s)
+		lb = s.s.HeelerLocalBackend()
+	}
+	if lb == nil {
+		return heelerRecErr(s, errors.New("tailscale backend not started"))
+	}
+	var st *ipnstate.Status
+	if includePeers != 0 {
+		st = lb.Status()
+	} else {
+		st = lb.StatusWithoutPeers()
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		return heelerRecErr(s, err)
+	}
+	*jsonOut = C.CString(string(b))
+	return 0
+}
+
+//export heeler_tailscale_dial_timeout
+func heeler_tailscale_dial_timeout(sd C.int, network, addr *C.char, timeoutMillis C.uint32_t, connOut *C.int) C.int {
+	s := getServer(sd)
+	if s == nil {
+		return C.EBADF
+	}
+	netns.SetEnabled(true)
+	timeout := time.Duration(timeoutMillis) * time.Millisecond
+	if timeout <= 0 {
+		timeout = time.Millisecond
+	}
+	baseCtx := s.s.HeelerShutdownContext()
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, timeout)
+	defer cancel()
+
+	netStr := C.GoString(network)
+	addrStr := C.GoString(addr)
+	var netConn net.Conn
+	var err error
+	if lb := s.s.HeelerLocalBackend(); lb != nil && lb.State() == ipn.Running {
+		if d := s.s.HeelerDialer(); d != nil {
+			netConn, err = d.UserDial(ctx, netStr, addrStr)
+		} else {
+			netConn, err = s.s.Dial(ctx, netStr, addrStr)
+		}
+	} else {
+		netConn, err = s.s.Dial(ctx, netStr, addrStr)
+	}
+	if err != nil {
+		heelerRecErr(s, err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return C.ETIMEDOUT
+		}
+		return -1
+	}
+	heelerMarkStarted(s)
+	if err := newConn(s, netConn, connOut); err != nil {
+		netConn.Close()
+		return heelerRecErr(s, err)
 	}
 	return 0
 }
