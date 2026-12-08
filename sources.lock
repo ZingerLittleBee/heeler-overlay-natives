@@ -40,7 +40,7 @@ TAILSCALE_MODULE_VERSION="v1.104.1"
 TAILCAT_MODULE_VERSION="v0.7.0"
 LIBTAILSCALE_GO_MOD_SHA256="a633334b250ee186aefdc3e9a6432059c70560430c4881389787ad0ec3aa32f1"
 LIBTAILSCALE_GO_SUM_SHA256="cfd0ef0bc6a413b88324c6f21b8e90ad71606f1d5dfb681933bdcb8f3d289e22"
-TAILSCALE_PATCHES="0001-ios-defunct-udp-receive-rebind.patch:6e1f685de0d00ff920ffba397fed27bcab6a09b27e7e971dc3ee9a64df555885 0002-soft-rebind-and-suspend.patch:4eac36082c54d037ac30a93edad2bd9e7db13c654aafdb6c621bdd7630e41a0e 0003-tsnet-heeler-accessors.patch:3c92bb065ecfd0b09a79b3bf5ac5a0eaf2d71a18746e26017df77b3401a52f90"
+TAILSCALE_PATCHES="0001-ios-defunct-udp-receive-rebind.patch:6e1f685de0d00ff920ffba397fed27bcab6a09b27e7e971dc3ee9a64df555885 0002-soft-rebind-and-suspend.patch:4eac36082c54d037ac30a93edad2bd9e7db13c654aafdb6c621bdd7630e41a0e 0003-tsnet-heeler-accessors.patch:3c92bb065ecfd0b09a79b3bf5ac5a0eaf2d71a18746e26017df77b3401a52f90 0004-cold-start-tuning.patch:f06240057c38cb4b01d50197a5809ec6c4b332784b67294edc351cb85d5cae86"
 
 # ---------------------------------------------------------------------------
 # ZeroTier: libzt (ZeroTierOne + lwIP) as CZeroTier
