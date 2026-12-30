@@ -1,6 +1,78 @@
+--- a/ipn/ipnlocal/local.go
++++ b/ipn/ipnlocal/local.go
+@@ -368,6 +368,7 @@ type LocalBackend struct {
+ 	notifyCancel context.CancelFunc
+ 	cc           controlclient.Client // TODO(nickkhyl): move to nodeBackend
+ 	ccAuto       *controlclient.Auto  // if cc is of type *controlclient.Auto; TODO(nickkhyl): move to nodeBackend
++	suspended    bool
+ 
+ 	// ignoreControlClientUpdates indicates whether we want to ignore SetControlClientStatus updates
+ 	// before acquiring b.mu. This is used during shutdown to avoid deadlocks.
+@@ -1171,9 +1172,23 @@ func (b *LocalBackend) pauseOrResumeControlClientLocked() {
+ // or if syncing preferences from the control plane has been disabled.
+ //
+ // b.mu must be held.
++func (b *LocalBackend) SetSuspended(suspended bool) {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	if b.suspended == suspended {
++		return
++	}
++	b.suspended = suspended
++	b.pauseOrResumeControlClientLocked()
++}
++
+ func (b *LocalBackend) shouldPauseControlClientLocked(prefs ipn.PrefsView) bool {
+ 	syncs.RequiresMutex(&b.mu)
+ 
++	if b.suspended {
++		return true
++	}
++
+ 	pauseForSyncPref := prefs.Valid() && prefs.Sync().EqualBool(false)
+ 	if pauseForSyncPref {
+ 		return true
+--- a/wgengine/magicsock/derp.go
++++ b/wgengine/magicsock/derp.go
+@@ -896,6 +896,18 @@ func (c *Conn) closeAllDerpLocked(why string) {
+ 	c.logActiveDerpLocked()
+ }
+ 
++func (c *Conn) reconnectAllDerpLocked(why string) {
++	if len(c.activeDerp) > 0 {
++		for i := range c.activeDerp {
++			c.closeDerpLocked(i, why)
++		}
++		c.logActiveDerpLocked()
++	}
++	if !c.privateKey.IsZero() && c.myDerp != 0 && !c.networkDown() {
++		c.startDerpHomeConnectLocked()
++	}
++}
++
+ // DebugBreakDERPConns breaks all DERP connections for debug/testing reasons.
+ func (c *Conn) DebugBreakDERPConns() error {
+ 	c.mu.Lock()
+--- a/wgengine/magicsock/endpoint.go
++++ b/wgengine/magicsock/endpoint.go
+@@ -1911,6 +1911,14 @@ func (de *endpoint) noteConnectivityChange() {
+ 	}
+ }
+ 
++func (de *endpoint) expireBestAddr() {
++	de.mu.Lock()
++	defer de.mu.Unlock()
++
++	de.trustBestAddrUntil = 0
++	de.lastFullPing = 0
++}
++
+ // pingSizeToPktLen calculates the minimum path MTU that would permit
+ // a disco ping message of length size to reach its target at
+ // udpAddr. size is the length of the entire disco message including
 --- a/wgengine/magicsock/magicsock.go
 +++ b/wgengine/magicsock/magicsock.go
-@@ -3913,6 +3913,34 @@
+@@ -4083,6 +4083,34 @@ func (c *Conn) Rebind() {
  	c.resetEndpointStates()
  }
  
@@ -35,74 +107,3 @@
  // resetEndpointStates resets the preferred address for all peers.
  // This is called when connectivity changes enough that we no longer
  // trust the old routes.
---- a/wgengine/magicsock/derp.go
-+++ b/wgengine/magicsock/derp.go
-@@ -889,6 +889,18 @@
- 	c.logActiveDerpLocked()
- }
- 
-+func (c *Conn) reconnectAllDerpLocked(why string) {
-+	if len(c.activeDerp) > 0 {
-+		for i := range c.activeDerp {
-+			c.closeDerpLocked(i, why)
-+		}
-+		c.logActiveDerpLocked()
-+	}
-+	if !c.privateKey.IsZero() && c.myDerp != 0 && !c.networkDown() {
-+		c.startDerpHomeConnectLocked()
-+	}
-+}
-+
- // DebugBreakDERPConns breaks all DERP connections for debug/testing reasons.
- func (c *Conn) DebugBreakDERPConns() error {
- 	c.mu.Lock()
---- a/wgengine/magicsock/endpoint.go
-+++ b/wgengine/magicsock/endpoint.go
-@@ -1884,6 +1884,14 @@
- 	}
- }
- 
-+func (de *endpoint) expireBestAddr() {
-+	de.mu.Lock()
-+	defer de.mu.Unlock()
-+
-+	de.trustBestAddrUntil = 0
-+	de.lastFullPing = 0
-+}
-+
- // pingSizeToPktLen calculates the minimum path MTU that would permit
- // a disco ping message of length size to reach its target at
- // udpAddr. size is the length of the entire disco message including
---- a/ipn/ipnlocal/local.go
-+++ b/ipn/ipnlocal/local.go
-@@ -333,6 +333,7 @@
- 	notifyCancel context.CancelFunc
- 	cc           controlclient.Client // TODO(nickkhyl): move to nodeBackend
- 	ccAuto       *controlclient.Auto  // if cc is of type *controlclient.Auto; TODO(nickkhyl): move to nodeBackend
-+	suspended    bool
- 
- 	// ignoreControlClientUpdates indicates whether we want to ignore SetControlClientStatus updates
- 	// before acquiring b.mu. This is used during shutdown to avoid deadlocks.
-@@ -1120,8 +1121,22 @@
- // or if syncing preferences from the control plane has been disabled.
- //
- // b.mu must be held.
-+func (b *LocalBackend) SetSuspended(suspended bool) {
-+	b.mu.Lock()
-+	defer b.mu.Unlock()
-+	if b.suspended == suspended {
-+		return
-+	}
-+	b.suspended = suspended
-+	b.pauseOrResumeControlClientLocked()
-+}
-+
- func (b *LocalBackend) shouldPauseControlClientLocked(prefs ipn.PrefsView) bool {
- 	syncs.RequiresMutex(&b.mu)
-+
-+	if b.suspended {
-+		return true
-+	}
- 
- 	pauseForSyncPref := prefs.Valid() && prefs.Sync().EqualBool(false)
- 	if pauseForSyncPref {

@@ -13,34 +13,32 @@ DEPLOYMENT_TARGET="18.0"
 
 # Go toolchain used to build libtailscale, downloaded and verified; the host's
 # own Go installation is never used.
-GO_VERSION="go1.27.1"
-GO_URL="https://go.dev/dl/go1.27.1.darwin-arm64.tar.gz"
-GO_SHA256="ee215d57e0ec269c60cc9ceca68e6bda321ba9ee5afe24f4b0988703c2d87d12"
-# No GOEXPERIMENT: tailscale.com v1.104.1 builds with Go 1.27's default
+GO_VERSION="go1.27.5"
+GO_URL="https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz"
+GO_SHA256="fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
+# No GOEXPERIMENT: tailscale.com v1.106.7 builds with Go 1.27's default
 # encoding/json/v2.
 
-# libtailscale: submodule upstream/libtailscale, main d1dc45d (binding version
-# 0.2.0; its first commit with the fix for tailscale_getremoteaddr returning
-# another peer's address under concurrent accepts, 258321b). No release tags.
+# libtailscale: submodule upstream/libtailscale, main 6e39932 (binding version
+# 0.2.0). No release tags.
 LIBTAILSCALE_REPO="https://github.com/tailscale/libtailscale"
-LIBTAILSCALE_COMMIT="d1dc45d039edb7759ecbee6ba2aea0c4bca884b8"
-# The commit's go.mod requires tailscale.com v1.104.1; the build replaces its
+LIBTAILSCALE_COMMIT="6e39932dde8ba75d13a79281cb0792d78e74e79f"
+# The commit's go.mod requires tailscale.com v1.106.3; the build replaces its
 # go.mod and go.sum with native/tailscale/go.mod and go.sum
-# (`go get tailscale.com@v1.104.1 github.com/tailscale/tailcat@v0.7.0 &&
+# (`go get tailscale.com@v1.106.7 github.com/tailscale/tailcat@v0.8.0 &&
 # go mod tidy` in that tree with heeler_tailscale.go and heeler_tailcat.go
 # added), which pin tailscale.com, tailcat, and every transitive module;
 # module hashes are verified by that go.sum.
-LIBTAILSCALE_UPSTREAM_TAILSCALE_VERSION="v1.104.1"
-TAILSCALE_MODULE_VERSION="v1.104.1"
+LIBTAILSCALE_UPSTREAM_TAILSCALE_VERSION="v1.106.3"
+TAILSCALE_MODULE_VERSION="v1.106.7"
 # tailcat (github.com/tailscale/tailcat): the client behind the
-# heeler_tailcat_* entry points, linked into the same archive. v0.7.0
-# requires an older tailscale.com (v1.103.0-pre) than the pin above, so
-# adding it moves no other module: the commit's go.mod gains one require
-# line and its go.sum two hashes.
-TAILCAT_MODULE_VERSION="v0.7.0"
-LIBTAILSCALE_GO_MOD_SHA256="a633334b250ee186aefdc3e9a6432059c70560430c4881389787ad0ec3aa32f1"
-LIBTAILSCALE_GO_SUM_SHA256="cfd0ef0bc6a413b88324c6f21b8e90ad71606f1d5dfb681933bdcb8f3d289e22"
-TAILSCALE_PATCHES="0001-ios-defunct-udp-receive-rebind.patch:6e1f685de0d00ff920ffba397fed27bcab6a09b27e7e971dc3ee9a64df555885 0002-soft-rebind-and-suspend.patch:4eac36082c54d037ac30a93edad2bd9e7db13c654aafdb6c621bdd7630e41a0e 0003-tsnet-heeler-accessors.patch:3c92bb065ecfd0b09a79b3bf5ac5a0eaf2d71a18746e26017df77b3401a52f90 0004-cold-start-tuning.patch:f06240057c38cb4b01d50197a5809ec6c4b332784b67294edc351cb85d5cae86"
+# heeler_tailcat_* entry points, linked into the same archive. v0.8.0
+# requires an older tailscale.com (v1.105.0-pre) than the pin above, so
+# adding it leaves tailscale.com at the pin.
+TAILCAT_MODULE_VERSION="v0.8.0"
+LIBTAILSCALE_GO_MOD_SHA256="969296b8a2656b0abb79e19b4070ccbd71dbf131b73656593e4892cfd19bd9a2"
+LIBTAILSCALE_GO_SUM_SHA256="7a77233fe920ce54719cbfd3b72b610267f0fedf89326856d27fd227593c1358"
+TAILSCALE_PATCHES="0001-ios-defunct-udp-receive-rebind.patch:517e190d61f1bc2a49c9948b26aabe7ff4cf1872ff67f95a0ac35e927cf090ee 0002-soft-rebind-and-suspend.patch:43cd1709e234760eec94b0da8a44a2803038d76d92239952f82b8fe79a628d63 0003-tsnet-heeler-accessors.patch:43190677100b2bcd3f5fb7f8d38dca429d50c94da6858516328c4898690ce032 0004-cold-start-tuning.patch:443f3b68db0f83feacafa776048ebbb627cad5d54b7ddf52dd2a5bd1ac5d87fc"
 
 # ---------------------------------------------------------------------------
 # ZeroTier: libzt (ZeroTierOne + lwIP) as CZeroTier
@@ -117,7 +115,7 @@ GPL3_TEXT_SHA256="3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb369
 # moved to d1dc45d). The audit downloads
 # them, checks the hashes, and checks that `git archive` of each submodule
 # commit (what the build compiles) holds exactly the same files.
-LIBTAILSCALE_ARCHIVE_SHA256="2eb22795f48d672953422cb1f88979d32d3b0e75381d18a0a57857d4e967f408"
+LIBTAILSCALE_ARCHIVE_SHA256="ee54d7092a359d473e4b325a3fb1a58e426e0cde636d8daa6644b1afcd957ae9"
 LIBZT_ARCHIVE_SHA256="ba9ade19877d6f35b061600d8e2d0df6d6273f11099f07b05c9d9793fb447e0c"
 ZEROTIERONE_ARCHIVE_SHA256="5f48e6a9492cc2a31f28f9f15e7fad5e1b4a82e95fe451464ff2b32d6bed9fa4"
 LWIP_ARCHIVE_SHA256="49e5a5a1c5b4eedcc749abd60e839d4552618fbbe72a6920447e7dcacb3ea4bf"

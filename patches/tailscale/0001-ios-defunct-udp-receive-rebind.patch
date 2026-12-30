@@ -1,29 +1,27 @@
 --- a/wgengine/magicsock/magicsock.go
 +++ b/wgengine/magicsock/magicsock.go
-@@ -1767,6 +1767,26 @@
- 				if neterror.PacketWasTruncated(err) {
- 					continue
+@@ -1678,6 +1678,10 @@ func (c *Conn) maybeRebindOnWriteError(err error) {
+ func (c *Conn) maybeRebindOnReadError(err error) {
+ 	if neterror.IsBadSocketError(err) {
+ 		c.maybeRebind("bad-socket")
++		return
++	}
++	if ok, reason := shouldRebind(err); ok {
++		c.maybeRebind(reason)
+ 	}
+ }
+ 
+@@ -1849,6 +1853,13 @@ func (c *Conn) mkReceiveFunc(cfg udpReceiveConfig) conn.ReceiveFunc {
+ 				if c.connCtx.Err() != nil {
+ 					return 0, fmt.Errorf("%w: %w", net.ErrClosed, err)
  				}
-+				if ok, _ := shouldRebind(err); ok && !c.closing.Load() {
-+					if c.networkDown() {
-+						select {
-+						case <-c.donec:
-+							return 0, net.ErrClosed
-+						case <-time.After(250 * time.Millisecond):
-+						}
-+						continue
-+					}
-+					prev := ruc.currentConn()
-+					c.maybeRebindOnError(err)
-+					if ruc.currentConn() == prev {
-+						select {
-+						case <-c.donec:
-+							return 0, net.ErrClosed
-+						case <-time.After(100 * time.Millisecond):
-+						}
++				if ok, _ := shouldRebind(err); ok && c.networkDown() {
++					select {
++					case <-c.connCtx.Done():
++					case <-time.After(250 * time.Millisecond):
 +					}
 +					continue
 +				}
- 				return 0, err
- 			}
+ 				metricRecvUDPError.Add(1)
  
+ 				c.logf("magicsock: %s: read error: %v", name, err)

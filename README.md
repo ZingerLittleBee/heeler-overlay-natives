@@ -19,10 +19,10 @@ the native code, its patches, and the build.
 
 | Component | Pin | Where |
 | --- | --- | --- |
-| libtailscale | commit `d1dc45d039edb7759ecbee6ba2aea0c4bca884b8`, binding version 0.2.0 (no tags upstream) | submodule `upstream/libtailscale` |
-| tailscale.com | `v1.104.1` (the same as libtailscale's own go.mod) | `native/tailscale/go.mod`, `go.sum` |
-| tailcat | `v0.7.0` (Go module `github.com/tailscale/tailcat`) | `native/tailscale/go.mod`, `go.sum` |
-| Go | `go1.27.1` darwin-arm64, SHA-256 verified download | `sources.lock` |
+| libtailscale | commit `6e39932dde8ba75d13a79281cb0792d78e74e79f`, binding version 0.2.0 (no tags upstream) | submodule `upstream/libtailscale` |
+| tailscale.com | `v1.106.7` (libtailscale's own go.mod requires v1.106.3) | `native/tailscale/go.mod`, `go.sum` |
+| tailcat | `v0.8.0` (Go module `github.com/tailscale/tailcat`) | `native/tailscale/go.mod`, `go.sum` |
+| Go | `go1.27.5` darwin-arm64, SHA-256 verified download | `sources.lock` |
 | libzt | tag `1.16.2`, commit `7e5d0f99a2de81c45faa28e44289bcd19d933bf2` (Ylarod/libzt: zerotier/libzt main `a707ea6` plus ZeroTierOne 1.16.2, blocking `zts_node_stop`, opt-in metrics) | submodule `upstream/libzt` |
 | ZeroTierOne | 1.16.2, commit `fc5c3ec22090b5b2a0f274e863651fe9ca489bf4` | libzt's submodule `ext/ZeroTierOne` |
 | lwIP | commit `32708c0a8b140efb545cc35101ee5fdeca6d6489` (joseph-henry/lwip, STABLE-2_1_x) | libzt's submodule `ext/lwip` |
@@ -155,8 +155,8 @@ the same):
 
 - **CTailscale**: the pinned Go archive is extracted into the work directory;
   `git archive` of the libtailscale commit gets `native/tailscale/go.mod` and
-  `go.sum` (after checking the commit still requires tailscale.com v1.104.1
-  and the go.mod requires tailcat v0.7.0), `heeler_tailscale.go`, and
+  `go.sum` (after checking the commit still requires tailscale.com v1.106.3
+  and the go.mod requires tailcat v0.8.0), `heeler_tailscale.go`, and
   `heeler_tailcat.go`; `go build -buildmode=c-archive -trimpath
   -buildvcs=false -tags ios -ldflags "-s -w -buildid="` with `GOTOOLCHAIN=local`,
   `-mod=readonly`, `GOSUMDB=sum.golang.org`, and a clang wrapper per platform.
