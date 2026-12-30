@@ -15,12 +15,14 @@ behaviour changes:
   config-server connector (udp, tcp, ws, wss) as `run_web_client` does and
   hands it to `with_backend` with an explicit machine ID.
 
-Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
+Applies to EasyTier commit 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c, after
 0001, with `patch -p1 --fuzz=0`.
 
+diff --git a/easytier-core/src/management/full/mod.rs b/easytier-core/src/management/full/mod.rs
+index a730d62..7475312 100644
 --- a/easytier-core/src/management/full/mod.rs
 +++ b/easytier-core/src/management/full/mod.rs
-@@ -47,9 +47,7 @@ pub use process_rpc::{
+@@ -53,9 +53,7 @@ pub use process_rpc::{
      ConfigFileStorage, InstanceMutationHooks, InstanceMutationResult, ProcessManagement,
      ProcessManagementRpc, UnsupportedConfigFileStorage,
  };
@@ -31,6 +33,8 @@ Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
  
  #[cfg(feature = "management")]
  pub use super::instance_rpc::full::call_instance_json_rpc;
+diff --git a/easytier-core/src/management/full/web_client.rs b/easytier-core/src/management/full/web_client.rs
+index 109fb86..befe168 100644
 --- a/easytier-core/src/management/full/web_client.rs
 +++ b/easytier-core/src/management/full/web_client.rs
 @@ -154,8 +154,9 @@ pub struct WebClientConfig {
@@ -57,9 +61,11 @@ Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
          connector: T,
          config: WebClientConfig,
          backend: Arc<dyn WebClientBackend>,
+diff --git a/easytier-core/src/management/mod.rs b/easytier-core/src/management/mod.rs
+index b4ebad8..3c9250d 100644
 --- a/easytier-core/src/management/mod.rs
 +++ b/easytier-core/src/management/mod.rs
-@@ -26,8 +26,6 @@ pub use crate::instance::manager::{
+@@ -26,15 +26,13 @@ pub use crate::instance::manager::{
  pub(crate) use forwarded_rpc::{
      ManagementRpcForwarder, register_forwarded_instance_management_rpc,
  };
@@ -67,8 +73,7 @@ Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
 -pub(crate) use full::WebClientBackend;
  #[cfg(all(feature = "web-client", test))]
  pub(crate) use full::register_web_client_rpc;
- #[cfg(feature = "management")]
-@@ -36,7 +34,7 @@ pub use full::remote_client;
+ #[cfg(feature = "web-client")]
  pub use full::{
      ConfigFileStorage, ConfigPatchPersistence, ConfigServerEndpoint, InstanceMutationHooks,
      InstanceMutationResult, ProcessManagement, ProcessManagementRpc, UnsupportedConfigFileStorage,
@@ -77,6 +82,8 @@ Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
      network_instance_running_info,
  };
  #[cfg(feature = "management")]
+diff --git a/easytier/src/web_client/mod.rs b/easytier/src/web_client/mod.rs
+index c809681..035245a 100644
 --- a/easytier/src/web_client/mod.rs
 +++ b/easytier/src/web_client/mod.rs
 @@ -161,6 +161,45 @@ pub async fn run_web_client(

@@ -1,57 +1,6 @@
---- a/control/controlhttp/client.go
-+++ b/control/controlhttp/client.go
-@@ -90,7 +90,7 @@
- 	if v := a.testFallbackDelay; v != 0 {
- 		return v
- 	}
--	return 500 * time.Millisecond
-+	return 100 * time.Millisecond
- }
- 
- var _ = envknob.RegisterBool("TS_USE_CONTROL_DIAL_PLAN") // to record at init time whether it's in use
---- a/net/netcheck/netcheck.go
-+++ b/net/netcheck/netcheck.go
-@@ -747,14 +747,14 @@
- 	b.Set(v)
- }
- 
--func (rs *reportState) probePortMapServices() {
-+func (rs *reportState) probePortMapServices(ctx context.Context) {
- 	defer rs.waitPortMap.Done()
- 
- 	rs.setOptBool(&rs.report.UPnP, false)
- 	rs.setOptBool(&rs.report.PMP, false)
- 	rs.setOptBool(&rs.report.PCP, false)
- 
--	res, err := rs.c.PortMapper.Probe(context.Background())
-+	res, err := rs.c.PortMapper.Probe(ctx)
- 	if err != nil {
- 		if !errors.Is(err, portmappertype.ErrGatewayRange) {
- 			// "skipping portmap; gateway range likely lacks support"
-@@ -931,9 +931,11 @@
- 		v6udp.Close()
- 	}
- 
-+	pmCtx, pmCancel := context.WithCancel(ctx)
-+	defer pmCancel()
- 	if !c.SkipExternalNetwork && c.PortMapper != nil {
- 		rs.waitPortMap.Add(1)
--		go rs.probePortMapServices()
-+		go rs.probePortMapServices(pmCtx)
- 	}
- 
- 	// Without NAT traversal, we never send STUN: we behave as if UDP were
-@@ -991,6 +993,7 @@
- 		captivePortalStop()
- 	}
- 
-+	pmCancel()
- 	if !c.SkipExternalNetwork && c.PortMapper != nil {
- 		rs.waitPortMap.Wait()
- 		c.vlogf("portMap done")
 --- a/control/controlclient/direct.go
 +++ b/control/controlclient/direct.go
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,7 @@ import (
  	"net/http"
  	"net/netip"
  	"os"
@@ -59,7 +8,7 @@
  	"reflect"
  	"runtime"
  	"slices"
-@@ -31,6 +32,7 @@
+@@ -31,6 +32,7 @@ import (
  	"time"
  
  	"go4.org/mem"
@@ -67,7 +16,7 @@
  	"tailscale.com/control/controlknobs"
  	"tailscale.com/control/ts2021"
  	"tailscale.com/envknob"
-@@ -78,6 +80,7 @@
+@@ -77,6 +79,7 @@ type Direct struct {
  	dnsCache          *dnscache.Resolver
  	controlKnobs      *controlknobs.Knobs // always non-nil
  	serverURL         string              // URL of the tailcontrol server
@@ -75,15 +24,15 @@
  	clock             tstime.Clock
  	logf              logger.Logf
  	netMon            *netmon.Monitor // non-nil
-@@ -139,6 +142,7 @@
+@@ -139,6 +142,7 @@ type Options struct {
  	Persist              persist.Persist                    // initial persistent data
  	GetMachinePrivateKey func() (key.MachinePrivate, error) // returns the machine key to use
  	ServerURL            string                             // URL of the tailcontrol server
 +	CacheDir             string
  	AuthKey              string                             // optional node auth key for auto registration
+ 	Tailnet              string                             // optional recommended/required tailnet for registration; see [tailcfg.RegisterRequest.Tailnet]
  	Clock                tstime.Clock
- 	Hostinfo             *tailcfg.Hostinfo // non-nil passes ownership, nil means to use default using os.Hostname, etc
-@@ -372,6 +376,7 @@
+@@ -373,6 +377,7 @@ func NewDirect(opts Options) (*Direct, error) {
  		controlKnobs:      opts.ControlKnobs,
  		getMachinePrivKey: opts.GetMachinePrivateKey,
  		serverURL:         opts.ServerURL,
@@ -91,7 +40,7 @@
  		clock:             opts.Clock,
  		logf:              opts.Logf,
  		persist:           opts.Persist.View(),
-@@ -672,7 +677,19 @@
+@@ -679,7 +684,19 @@ func (c *Direct) doLogin(ctx context.Context, opt loginOpt) (mustRegen bool, new
  	}
  
  	c.logf("doLogin(regen=%v, hasUrl=%v)", regen, opt.URL != "")
@@ -112,7 +61,7 @@
  		keys, err := loadServerPubKeys(ctx, c.httpc, c.serverURL)
  		if err != nil && c.interceptedDial != nil && c.interceptedDial.Load() {
  			c.health.SetUnhealthy(macOSScreenTime, nil)
-@@ -683,6 +700,7 @@
+@@ -690,6 +707,7 @@ func (c *Direct) doLogin(ctx context.Context, opt loginOpt) (mustRegen bool, new
  			return regen, opt.URL, nil, err
  		}
  		c.logf("control server key from %s: ts2021=%s, legacy=%v", c.serverURL, keys.PublicKey.ShortString(), keys.LegacyPublicKey.ShortString())
@@ -120,7 +69,7 @@
  
  		c.mu.Lock()
  		c.serverLegacyKey = keys.LegacyPublicKey
-@@ -822,6 +840,33 @@
+@@ -825,6 +843,33 @@ func (c *Direct) doLogin(ctx context.Context, opt loginOpt) (mustRegen bool, new
  	ts2021.AddLBHeader(req, request.NodeKey)
  
  	res, err := httpc.Do(req)
@@ -154,7 +103,7 @@
  	if err != nil {
  		return regen, opt.URL, nil, fmt.Errorf("register request: %w", err)
  	}
-@@ -2006,3 +2051,60 @@
+@@ -2018,3 +2063,60 @@ var (
  	metricSetDNS      = clientmetric.NewCounter("controlclient_setdns")
  	metricSetDNSError = clientmetric.NewCounter("controlclient_setdns_error")
  )
@@ -215,17 +164,28 @@
 +		_ = os.Remove(p)
 +	}
 +}
+--- a/control/controlhttp/client.go
++++ b/control/controlhttp/client.go
+@@ -103,7 +103,7 @@ func (a *Dialer) fallbackDelay() time.Duration {
+ 	if v := a.testFallbackDelay; v != 0 {
+ 		return v
+ 	}
+-	return 500 * time.Millisecond
++	return 100 * time.Millisecond
+ }
+ 
+ var _ = envknob.RegisterBool("TS_USE_CONTROL_DIAL_PLAN") // to record at init time whether it's in use
 --- a/ipn/ipnlocal/local.go
 +++ b/ipn/ipnlocal/local.go
-@@ -37,6 +37,7 @@
+@@ -36,6 +36,7 @@ import (
+ 	"go4.org/mem"
+ 	"go4.org/netipx"
  	"golang.org/x/net/dns/dnsmessage"
- 	"tailscale.com/appc"
- 	"tailscale.com/client/tailscale/apitype"
 +	"tailscale.com/atomicfile"
+ 	"tailscale.com/client/tailscale/apitype"
  	"tailscale.com/control/controlclient"
  	"tailscale.com/control/controlknobs"
- 	"tailscale.com/drive"
-@@ -799,6 +800,10 @@
+@@ -850,6 +851,10 @@ func (b *LocalBackend) onHomeDERPUpdateLocked(du magicsock.HomeDERPChanged) {
  		return
  	}
  
@@ -236,7 +196,7 @@
  	// Update the relevant parts of the cached copy of the network map, notably
  	// not including the peers.
  	if err := b.writeNetmapToDiskLockedWithoutPeers(b.NetMapNoPeers()); err != nil {
-@@ -2103,6 +2108,16 @@
+@@ -2205,6 +2210,16 @@ func (b *LocalBackend) setControlClientStatusLocked(c controlclient.Client, st c
  			b.MagicConn().ForceSetNearestDERP(cachedHome)
  		} else {
  			b.MagicConn().SetDERPMap(st.NetMap.DERPMap)
@@ -253,11 +213,51 @@
  		}
  
  		b.MagicConn().SetOnlyTCP443(st.NetMap.HasCap(nodecap.OnlyTCP443))
-@@ -3274,6 +3289,7 @@
+@@ -3473,6 +3488,7 @@ func (b *LocalBackend) startLocked(opts ipn.Options) error {
  		Logf:                 logger.WithPrefix(b.logf, "control: "),
  		Persist:              *persistv,
  		ServerURL:            serverURL,
 +		CacheDir:             b.varRoot,
  		AuthKey:              opts.AuthKey,
+ 		Tailnet:              prefs.Tailnet(),
  		Hostinfo:             b.hostInfoWithServicesLocked(),
- 		HTTPTestClient:       httpTestClient,
+--- a/net/netcheck/netcheck.go
++++ b/net/netcheck/netcheck.go
+@@ -747,14 +747,14 @@ func (rs *reportState) setOptBool(b *opt.Bool, v bool) {
+ 	b.Set(v)
+ }
+ 
+-func (rs *reportState) probePortMapServices() {
++func (rs *reportState) probePortMapServices(ctx context.Context) {
+ 	defer rs.waitPortMap.Done()
+ 
+ 	rs.setOptBool(&rs.report.UPnP, false)
+ 	rs.setOptBool(&rs.report.PMP, false)
+ 	rs.setOptBool(&rs.report.PCP, false)
+ 
+-	res, err := rs.c.PortMapper.Probe(context.Background())
++	res, err := rs.c.PortMapper.Probe(ctx)
+ 	if err != nil {
+ 		if !errors.Is(err, portmappertype.ErrGatewayRange) {
+ 			// "skipping portmap; gateway range likely lacks support"
+@@ -931,9 +931,11 @@ func (c *Client) GetReport(ctx context.Context, dm *tailcfg.DERPMap, opts *GetRe
+ 		v6udp.Close()
+ 	}
+ 
++	pmCtx, pmCancel := context.WithCancel(ctx)
++	defer pmCancel()
+ 	if !c.SkipExternalNetwork && c.PortMapper != nil {
+ 		rs.waitPortMap.Add(1)
+-		go rs.probePortMapServices()
++		go rs.probePortMapServices(pmCtx)
+ 	}
+ 
+ 	// Without NAT traversal, we never send STUN: we behave as if UDP were
+@@ -991,6 +993,7 @@ func (c *Client) GetReport(ctx context.Context, dm *tailcfg.DERPMap, opts *GetRe
+ 		captivePortalStop()
+ 	}
+ 
++	pmCancel()
+ 	if !c.SkipExternalNetwork && c.PortMapper != nil {
+ 		rs.waitPortMap.Wait()
+ 		c.vlogf("portMap done")

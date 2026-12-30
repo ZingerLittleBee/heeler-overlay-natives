@@ -72,7 +72,7 @@ extern int heeler_tailcat_address_info(const char *address, char *buf, size_t le
  * heeler_tailcat_close returns; nothing is written afterwards. -1 discards
  * them. The lines are tailcat's and Tailscale's own: they name the server's
  * public keys, its relay, and the endpoints tried, and (as of tailcat
- * v0.7.0) not the pre-shared key. For an address without a pre-shared key
+ * v0.8.0) not the pre-shared key. For an address without a pre-shared key
  * that is all a client needs, so such a log is as secret as the address.
  * Returns the handle, or HEELER_TAILCAT_ERR_ADDRESS. */
 extern int heeler_tailcat_open(const char *address, int log_fd, char *err, size_t errlen);

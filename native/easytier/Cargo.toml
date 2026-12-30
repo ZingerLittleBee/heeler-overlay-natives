@@ -20,7 +20,7 @@ publish = false
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-# vendor/easytier is EasyTier commit 728ba94b (submodule upstream/EasyTier,
+# vendor/easytier is EasyTier v2.7.2 (submodule upstream/EasyTier,
 # pinned in sources.lock) with patches/easytier applied; run
 # scripts/easytier-dev.sh before any cargo command in this directory.
 easytier = { path = "vendor/easytier/easytier", default-features = false, features = [
