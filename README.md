@@ -27,13 +27,10 @@ the native code, its patches, and the build.
 | ZeroTierOne | 1.16.2, commit `fc5c3ec22090b5b2a0f274e863651fe9ca489bf4` | libzt's submodule `ext/ZeroTierOne` |
 | lwIP | commit `32708c0a8b140efb545cc35101ee5fdeca6d6489` (joseph-henry/lwip, STABLE-2_1_x) | libzt's submodule `ext/lwip` |
 | lwIP contrib | commit `4fd612c9c72dfcd1db6618bd59c1a17d9f5b55f8` (joseph-henry/lwip-contrib) | libzt's submodule `ext/lwip-contrib` |
-| EasyTier | 2.7.0 development commit `728ba94b5029240add6204eed591f22e4e039e6b` | submodule `upstream/EasyTier` |
+| EasyTier | tag `v2.7.2`, commit `2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c` | submodule `upstream/EasyTier` |
 | Rust | 1.95.0 (rustup) | `native/easytier/rust-toolchain.toml`, `sources.lock` |
 | protoc | 36.2 osx-aarch_64 release, SHA-256 verified download (EasyTier's protobuf code generation) | `sources.lock` |
 | Xcode | 26.6 (17F113), iOS SDK 26.5, CMake 4.4.3 | recorded in `PROVENANCE.md` |
-
-EasyTier is pinned to a development commit ahead of 2.7.0. Once v2.7.0 is
-tagged upstream, move the submodule to the tag (see "Upgrading").
 
 ## Layout
 
@@ -320,10 +317,9 @@ cargo run --locked --release --example multi-peer -- --web vendor/easytier/targe
    API or wire format: read its changelog, and check that the glue still
    reaches a server of the new version, and what `createEngine` does to
    process-wide state such as `netns`.
-4. **EasyTier 2.7.0 release**: point the submodule at `v2.7.0`, refresh the
-   patches, regenerate `native/easytier/Cargo.lock`
-   (`scripts/easytier-dev.sh && cd native/easytier && cargo update -p easytier`),
-   and drop the "development commit" wording from `sources.lock`.
+4. **EasyTier**: point the submodule at the release tag, refresh the patches,
+   and regenerate `native/easytier/Cargo.lock`
+   (`scripts/easytier-dev.sh && cd native/easytier && cargo update -p easytier`).
 5. **Toolchains**: Go (`GO_VERSION`, `GO_URL`, `GO_SHA256`), protoc
    (`PROTOC_VERSION`, `PROTOC_URL`, `PROTOC_SHA256`), Rust
    (`rust-toolchain.toml`, `EASYTIER_RUST_TOOLCHAIN`, and new

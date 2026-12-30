@@ -67,15 +67,13 @@ ZEROTIER_PATCHES="0001-independent-root-sets.patch:b082d29c410f2e69ecdcf829ad57f
 # EasyTier: EasyTier through the heeler-easytier crate as CEasyTier
 # ---------------------------------------------------------------------------
 
-# Submodule upstream/EasyTier. 728ba94b is a 2.7.0 development commit, ahead
-# of the 2.7.0 release; move the submodule to the v2.7.0 tag (and refresh the
-# patches and native/easytier/Cargo.lock) once it is released.
-EASYTIER_VERSION="2.7.0"
+# Submodule upstream/EasyTier, tag v2.7.2.
+EASYTIER_VERSION="2.7.2"
 EASYTIER_REPO="https://github.com/EasyTier/EasyTier"
-EASYTIER_COMMIT="728ba94b5029240add6204eed591f22e4e039e6b"
+EASYTIER_COMMIT="2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c"
 # Patches to that tree, applied in order to the build copy: "file:sha256"
 # pairs from patches/easytier.
-EASYTIER_PATCHES="0001-outbound-only-packet-proxy.patch:462f50093b32092c411c0584280dffccdc71cc528a55fddbbb0b46dd5d15c425 0002-web-client-backend.patch:efbb6003277fb3a835ed12537be8e719b3c41f97a638cf5dfdfdfbbbd87ed45b 0003-websocket-verify-server-certificates.patch:7d2d9822a1c411644cec3f393c7f07d17e43325217187ee6caad0ae7feb84fa5 0004-minimal-outbound-features.patch:359e53d1405da2ecef2986efca2e66fca26e3564517c821b4f30cba748c243b8"
+EASYTIER_PATCHES="0001-outbound-only-packet-proxy.patch:884a9a4caab52335cde37b0f3113ae3ae174c07532fc10de50400210f9e0820e 0002-web-client-backend.patch:27e7159e2eaefb4578fa848dab9fefe444572fc37e3cec844cf89c24790a7b38 0003-websocket-verify-server-certificates.patch:7b80f0d64e64f1e81160f122eecb6cf2d48da7c9f1354e12fb2690910dcd1b98 0004-minimal-outbound-features.patch:f78ea4a7146060668fe9fc3a11984108cb3bbe212f90559b324f2b1afb46cbf4"
 # Rust toolchain (rustup channel); must match native/easytier/rust-toolchain.toml.
 EASYTIER_RUST_TOOLCHAIN="1.95.0"
 # protoc, run by EasyTier's build scripts (prost-build) to generate its
@@ -111,8 +109,8 @@ GPL3_TEXT_SHA256="3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb369
 
 # GitHub's archive of each pinned commit, with the hashes Heeler's
 # Sources.lock audited before this repository existed (libzt and ZeroTierOne:
-# hashed when they moved to the 1.16.2 pins; libtailscale: hashed when it
-# moved to d1dc45d). The audit downloads
+# hashed when they moved to the 1.16.2 pins; libtailscale and EasyTier:
+# hashed when they moved to 6e39932 and v2.7.2). The audit downloads
 # them, checks the hashes, and checks that `git archive` of each submodule
 # commit (what the build compiles) holds exactly the same files.
 LIBTAILSCALE_ARCHIVE_SHA256="ee54d7092a359d473e4b325a3fb1a58e426e0cde636d8daa6644b1afcd957ae9"
@@ -120,4 +118,4 @@ LIBZT_ARCHIVE_SHA256="ba9ade19877d6f35b061600d8e2d0df6d6273f11099f07b05c9d9793fb
 ZEROTIERONE_ARCHIVE_SHA256="5f48e6a9492cc2a31f28f9f15e7fad5e1b4a82e95fe451464ff2b32d6bed9fa4"
 LWIP_ARCHIVE_SHA256="49e5a5a1c5b4eedcc749abd60e839d4552618fbbe72a6920447e7dcacb3ea4bf"
 LWIP_CONTRIB_ARCHIVE_SHA256="8d0f2c9c54dc2f51e213afc52ebc3be1615a2269d4aa0f93198de86ac67178f3"
-EASYTIER_ARCHIVE_SHA256="cf2c0b80ce52aed965bc356614785a21bcfe62438e6f30622a6587cfa6dffacd"
+EASYTIER_ARCHIVE_SHA256="7e6201bbe478aeeb7729338ebc571dbc19a9e6475a1de3fdd727f49ea485141c"

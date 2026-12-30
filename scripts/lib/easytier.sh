@@ -338,7 +338,6 @@ EOF
 ## CEasyTier
 
 - EasyTier: ${EASYTIER_VERSION}, commit ${EASYTIER_COMMIT} (submodule upstream/EasyTier, ${EASYTIER_REPO})
-- EasyTier pin: a development commit ahead of the ${EASYTIER_VERSION} release; to be replaced by the v${EASYTIER_VERSION} tag once it is released
 - EasyTier patches: ${EASYTIER_PATCHES}
 - EasyTier licence: LGPL-3.0, linked statically through heeler-easytier (LGPL-3.0-or-later); LGPL-3.0 and GPL-3.0 texts in Notices
 - Rust toolchain: $(rustc +"${EASYTIER_RUST_TOOLCHAIN}" --version)

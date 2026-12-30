@@ -1,4 +1,4 @@
-# EasyTier 728ba94b declares rust-version 1.95; the shipped artifacts are
+# EasyTier v2.7.2 declares rust-version 1.95; the shipped artifacts are
 # built with exactly this toolchain.
 [toolchain]
 channel = "1.95.0"

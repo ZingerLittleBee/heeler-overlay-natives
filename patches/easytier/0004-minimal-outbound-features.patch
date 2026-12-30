@@ -10,14 +10,14 @@ and PortForwardAdapter behind gateway-adapters (enabled by easytier/socks5), and
 updates build_capabilities so no_tun outbound instances do not require proxy-packet
 when startup_plan.packet_proxy is false and no proxy networks or exit node are requested.
 
-Applies to EasyTier commit 728ba94b5029240add6204eed591f22e4e039e6b, after
+Applies to EasyTier commit 2d5d1c9ee8538dbed4e3111f4f19e73a279a7d3c, after
 0001, 0002, and 0003, with patch -p1 --fuzz=0.
 
 diff --git a/easytier-core/Cargo.toml b/easytier-core/Cargo.toml
-index 19cf170..50ccdad 100644
+index e408d3c..d6948ce 100644
 --- a/easytier-core/Cargo.toml
 +++ b/easytier-core/Cargo.toml
-@@ -138,11 +138,19 @@ proxy-packet = [
+@@ -167,11 +167,19 @@ proxy-packet = [
      "smoltcp/reassembly-buffer-size-65536",
      "smoltcp/reassembly-buffer-count-16",
  ]
@@ -39,7 +39,7 @@ index 19cf170..50ccdad 100644
      "smoltcp/async",
  ]
 diff --git a/easytier-core/src/gateway/dataplane/mod.rs b/easytier-core/src/gateway/dataplane/mod.rs
-index 81597af..fb25e47 100644
+index 9ec1397..89d03ab 100644
 --- a/easytier-core/src/gateway/dataplane/mod.rs
 +++ b/easytier-core/src/gateway/dataplane/mod.rs
 @@ -30,13 +30,15 @@ use tokio::{
@@ -59,7 +59,7 @@ index 81597af..fb25e47 100644
          },
          smoltcp::{Net, UdpSocket},
      },
-@@ -601,24 +603,29 @@ where
+@@ -614,24 +616,29 @@ where
          };
  
          let prefer_kcp = options.transport == DataPlaneTransportPreference::PreferKcp;
@@ -104,7 +104,7 @@ index 81597af..fb25e47 100644
          let kcp_allowed = if prefer_kcp && kcp_ready {
              options
                  .deadline
-@@ -728,31 +735,42 @@ where
+@@ -741,31 +748,42 @@ where
                  "KCP gateway route requires a logical source address",
              )
          })?;
@@ -143,13 +143,13 @@ index 81597af..fb25e47 100644
 +                )))
 +                .await?;
 +            Ok(DataPlaneTcpStream::new(
-+                stream,
++                DataPlaneTcpIo::External(stream),
                  source_addr,
 -                dst_addr,
 -            )))
 -            .await?;
 -        Ok(DataPlaneTcpStream::new(
--            stream,
+-            DataPlaneTcpIo::External(stream),
 -            source_addr,
 -            None,
 -            DataPlaneTcpStreamRoute::External,
@@ -172,10 +172,10 @@ index 81597af..fb25e47 100644
  
      pub(crate) async fn connect_tcp(
 diff --git a/easytier-core/src/gateway/mod.rs b/easytier-core/src/gateway/mod.rs
-index d85ba0e..1e3ca0a 100644
+index e1fe074..7b9647e 100644
 --- a/easytier-core/src/gateway/mod.rs
 +++ b/easytier-core/src/gateway/mod.rs
-@@ -6,12 +6,12 @@
+@@ -6,14 +6,14 @@
  mod dataplane;
  pub mod dhcp;
  pub mod magic_dns;
@@ -183,6 +183,8 @@ index d85ba0e..1e3ca0a 100644
 +#[cfg(feature = "gateway-adapters")]
  mod port_forward;
  pub mod proxy;
+ #[cfg(feature = "proxy-packet")]
+ pub(crate) mod relay;
  #[cfg(feature = "proxy-smoltcp-stack")]
  mod smoltcp;
 -#[cfg(feature = "proxy-smoltcp-stack")]
@@ -190,13 +192,13 @@ index d85ba0e..1e3ca0a 100644
  mod socks5;
  #[cfg(feature = "proxy-packet")]
  pub mod udp_broadcast;
-@@ -26,7 +26,7 @@ pub use dataplane::{
+@@ -28,7 +28,7 @@ pub use dataplane::{
      DataPlaneOperationResult, DataPlaneResourceId, DataPlaneSession, DataPlaneSessionLimits,
      DataPlaneTcpListener, DataPlaneTcpStream, DataPlaneUdpSocket,
  };
 -#[cfg(feature = "proxy-smoltcp-stack")]
 +#[cfg(feature = "gateway-adapters")]
- pub(crate) use port_forward::PortForwardAdapter;
+ pub(crate) use port_forward::{PortForwardAdapter, PreparedPortForwards};
 -#[cfg(feature = "proxy-smoltcp-stack")]
 +#[cfg(feature = "gateway-adapters")]
  pub(crate) use socks5::Socks5GatewayAdapter;
@@ -261,19 +263,19 @@ index 4aee5d0..b73058a 100644
  pub(crate) trait TcpProxyDestinationConnector: Send + Sync + 'static {
      type DstStream: TcpProxyStream + 'static;
 diff --git a/easytier-core/src/instance/build_capabilities.rs b/easytier-core/src/instance/build_capabilities.rs
-index dd7ee73..a491a7d 100644
+index f0ae6fa..2a9c6b6 100644
 --- a/easytier-core/src/instance/build_capabilities.rs
 +++ b/easytier-core/src/instance/build_capabilities.rs
-@@ -8,7 +8,7 @@ use crate::config::{peers::PeerRuntimeSnapshot, runtime::CoreRuntimeConfig};
- use super::CoreInstanceConfig;
+@@ -9,7 +9,7 @@ use super::CoreInstanceConfig;
  
  const DHCP_IPV4_AVAILABLE: bool = cfg!(feature = "dhcp-ipv4");
+ const DHCP_IPV6_AVAILABLE: bool = cfg!(feature = "dhcp-ipv6");
 -const SMOLTCP_GATEWAY_AVAILABLE: bool = cfg!(feature = "proxy-smoltcp-stack");
 +const SMOLTCP_GATEWAY_AVAILABLE: bool = cfg!(feature = "gateway-adapters");
  const PACKET_PROXY_AVAILABLE: bool = cfg!(feature = "proxy-packet");
  const PROXY_CIDR_MONITOR_AVAILABLE: bool = cfg!(feature = "proxy-cidr-monitor");
  const WRAPPED_TRANSPORT_AVAILABLE: bool = cfg!(feature = "wrapped-transport");
-@@ -25,8 +25,16 @@ fn require(available: bool, requested: bool, capability: &str) -> anyhow::Result
+@@ -26,8 +26,16 @@ fn require(available: bool, requested: bool, capability: &str) -> anyhow::Result
  fn validate_snapshot(
      runtime: &CoreRuntimeConfig,
      peer: &PeerRuntimeSnapshot,
@@ -287,10 +289,10 @@ index dd7ee73..a491a7d 100644
 +        (has_proxy_networks || runtime.proxy.enable_exit_node)
 +            && (!runtime.proxy.forward_by_system || runtime.proxy.no_tun)
 +    };
-     require(DHCP_IPV4_AVAILABLE, runtime.dhcp_ipv4, "DHCP IPv4")?;
-     require(
-         SMOLTCP_GATEWAY_AVAILABLE,
-@@ -43,14 +51,12 @@ fn validate_snapshot(
+     let has_derp_peer = peer
+         .pinned_peers
+         .iter()
+@@ -65,14 +73,12 @@ fn validate_snapshot(
      )?;
      require(
          WRAPPED_TRANSPORT_AVAILABLE,
@@ -307,7 +309,7 @@ index dd7ee73..a491a7d 100644
          "packet proxy services",
      )?;
      require(
-@@ -64,7 +70,11 @@ fn validate_snapshot(
+@@ -86,7 +92,11 @@ fn validate_snapshot(
  }
  
  pub(super) fn validate(config: &CoreInstanceConfig) -> anyhow::Result<()> {
@@ -317,10 +319,10 @@ index dd7ee73..a491a7d 100644
 +        &config.peer.snapshot,
 +        config.connectivity.startup_plan.packet_proxy,
 +    )?;
-     require(
-         VPN_PORTAL_AVAILABLE,
-         config.vpn_portal.is_some(),
-@@ -74,6 +84,7 @@ pub(super) fn validate(config: &CoreInstanceConfig) -> anyhow::Result<()> {
+     anyhow::ensure!(
+         !config
+             .peer
+@@ -106,6 +116,7 @@ pub(super) fn validate(config: &CoreInstanceConfig) -> anyhow::Result<()> {
  
  pub(super) fn validate_runtime(
      config: &crate::config::runtime::CoreInstanceRuntimeConfig,
@@ -330,10 +332,10 @@ index dd7ee73..a491a7d 100644
 +    validate_snapshot(&config.services, &config.peer, packet_proxy_planned)
  }
 diff --git a/easytier-core/src/instance/lifecycle.rs b/easytier-core/src/instance/lifecycle.rs
-index 18139b3..d1ef386 100644
+index b5a48e3..e670a9f 100644
 --- a/easytier-core/src/instance/lifecycle.rs
 +++ b/easytier-core/src/instance/lifecycle.rs
-@@ -153,7 +153,7 @@ where
+@@ -169,7 +169,7 @@ where
          self.data_plane_session
              .start()
              .map_err(anyhow::Error::new)?;
@@ -342,7 +344,7 @@ index 18139b3..d1ef386 100644
          if self.startup_plan.gateway {
              self.socks5_adapter.start().await?;
              self.port_forward_adapter.start().await?;
-@@ -183,9 +183,9 @@ where
+@@ -203,9 +203,9 @@ where
          if let Some(udp_hole_punch) = &self.udp_hole_punch {
              udp_hole_punch.stop().await;
          }
@@ -355,10 +357,10 @@ index 18139b3..d1ef386 100644
          #[cfg(feature = "proxy-smoltcp-stack")]
          self.data_plane_session.stop();
 diff --git a/easytier-core/src/instance/mod.rs b/easytier-core/src/instance/mod.rs
-index 00b299a..dc24ec7 100644
+index 17a7be8..fdd3643 100644
 --- a/easytier-core/src/instance/mod.rs
 +++ b/easytier-core/src/instance/mod.rs
-@@ -107,9 +107,9 @@ use crate::gateway::proxy::wrapped_transport::WrappedTransportProxyModule;
+@@ -109,9 +109,9 @@ use crate::gateway::proxy::wrapped_transport::WrappedTransportProxyModule;
  #[cfg(feature = "vpn-portal")]
  use crate::gateway::vpn_portal::PortalModule;
  #[cfg(feature = "proxy-smoltcp-stack")]
@@ -371,7 +373,7 @@ index 00b299a..dc24ec7 100644
  #[cfg(feature = "public-ipv6-provider")]
  use crate::peers::public_ipv6::provider::PublicIpv6ProviderRuntime;
  pub use config::CoreInstanceHostConfig;
-@@ -420,9 +420,9 @@ where
+@@ -430,9 +430,9 @@ where
      data_plane_runtime: Arc<DataPlaneRuntime<H>>,
      #[cfg(feature = "proxy-smoltcp-stack")]
      data_plane_session: Arc<DataPlaneSession<H>>,
@@ -383,7 +385,7 @@ index 00b299a..dc24ec7 100644
      port_forward_adapter: Arc<PortForwardAdapter<H>>,
      proxy_cidr_table: Arc<ProxyCidrTable>,
      #[cfg(feature = "proxy-packet")]
-@@ -438,7 +438,6 @@ where
+@@ -448,7 +448,6 @@ where
      public_ipv6_provider: PublicIpv6ProviderRuntime,
      #[cfg(feature = "vpn-portal")]
      vpn_portal: Arc<PortalModule>,
@@ -391,7 +393,7 @@ index 00b299a..dc24ec7 100644
      pub(super) startup_plan: CoreInstanceStartupPlan,
      pub(super) runtime_config: CoreRuntimeConfigStore,
      #[cfg(feature = "test-utils")]
-@@ -610,8 +609,6 @@ where
+@@ -620,8 +619,6 @@ where
              manual: manual_options,
              direct: direct_options,
          } = config;
@@ -400,7 +402,7 @@ index 00b299a..dc24ec7 100644
          if connectivity_mode == CoreConnectivityMode::InboundOnly && !initial_peers.is_empty() {
              anyhow::bail!("inbound-only connectivity does not support outbound peers");
          }
-@@ -758,17 +755,21 @@ where
+@@ -776,17 +773,21 @@ where
                  tcp_proxy_socket_context,
              )
          };
@@ -424,7 +426,7 @@ index 00b299a..dc24ec7 100644
          let socks5_adapter = Socks5GatewayAdapter::new(
              runtime_config.clone(),
              data_plane_runtime.clone(),
-@@ -776,7 +777,7 @@ where
+@@ -794,7 +795,7 @@ where
              dns.clone(),
              direct_options.tcp_bind.context.clone(),
          );
@@ -433,7 +435,7 @@ index 00b299a..dc24ec7 100644
          let port_forward_adapter = PortForwardAdapter::new(
              runtime_config.clone(),
              data_plane_runtime.clone(),
-@@ -868,9 +869,9 @@ where
+@@ -889,9 +890,9 @@ where
              data_plane_runtime,
              #[cfg(feature = "proxy-smoltcp-stack")]
              data_plane_session,
@@ -445,7 +447,7 @@ index 00b299a..dc24ec7 100644
              port_forward_adapter,
              proxy_cidr_table,
              #[cfg(feature = "proxy-packet")]
-@@ -886,7 +887,6 @@ where
+@@ -907,7 +908,6 @@ where
              public_ipv6_provider,
              #[cfg(feature = "vpn-portal")]
              vpn_portal,
@@ -453,29 +455,83 @@ index 00b299a..dc24ec7 100644
              startup_plan,
              runtime_config,
              #[cfg(feature = "test-utils")]
-@@ -938,7 +938,7 @@ where
+@@ -950,18 +950,18 @@ where
+             anyhow::bail!("runtime config cannot update while instance is stopping or stopped");
          }
-         self.proxy_cidr_table
-             .update_snapshot(proxy_cidr_snapshot(&published));
+         self.validate_runtime_config_capabilities(&config)?;
 -        #[cfg(feature = "proxy-smoltcp-stack")]
 +        #[cfg(feature = "gateway-adapters")]
-         self.port_forward_adapter
-             .reload(
-                 &self
-@@ -956,7 +956,7 @@ where
+         let prepared = self.prepare_port_forwards(&config).await?;
+         self.commit_runtime_config_under_operation(
+             config,
+-            #[cfg(feature = "proxy-smoltcp-stack")]
++            #[cfg(feature = "gateway-adapters")]
+             prepared,
+             || (),
+         )
+         .await
+     }
+ 
+-    #[cfg(feature = "proxy-smoltcp-stack")]
++    #[cfg(feature = "gateway-adapters")]
+     pub(crate) async fn prepare_port_forwards(
+         &self,
+         config: &CoreInstanceRuntimeConfig,
+@@ -974,7 +974,7 @@ where
+     pub(crate) async fn commit_runtime_config_under_operation(
+         &self,
+         config: CoreInstanceRuntimeConfig,
+-        #[cfg(feature = "proxy-smoltcp-stack")] prepared: Option<
++        #[cfg(feature = "gateway-adapters")] prepared: Option<
+             crate::gateway::PreparedPortForwards<H>,
+         >,
+         commit_config: impl FnOnce(),
+@@ -992,9 +992,9 @@ where
+         let (published, cleanup) = self
+             .peer_manager
+             .update_runtime_config_with(config, || {
+-                #[cfg(feature = "proxy-smoltcp-stack")]
++                #[cfg(feature = "gateway-adapters")]
+                 let cleanup = prepared.map(|prepared| prepared.commit());
+-                #[cfg(not(feature = "proxy-smoltcp-stack"))]
++                #[cfg(not(feature = "gateway-adapters"))]
+                 let cleanup: Option<tokio::task::JoinHandle<()>> = None;
+                 #[cfg(feature = "derp")]
+                 if let Some(change) = derp_change {
+@@ -1030,7 +1030,7 @@ where
          &self,
          config: &CoreInstanceRuntimeConfig,
      ) -> anyhow::Result<()> {
 -        build_capabilities::validate_runtime(config)?;
 +        build_capabilities::validate_runtime(config, self.startup_plan.packet_proxy)?;
-         #[cfg(feature = "vpn-portal")]
-         self.vpn_portal.validate_runtime_config(config)?;
-         Ok(())
+         #[cfg(feature = "derp")]
+         if config
+             .peer
+diff --git a/easytier-core/src/management/full/config_patch.rs b/easytier-core/src/management/full/config_patch.rs
+index ccf9b4d..a9b5d2f 100644
+--- a/easytier-core/src/management/full/config_patch.rs
++++ b/easytier-core/src/management/full/config_patch.rs
+@@ -58,13 +58,13 @@ where
+             // bind or persistence operation must leave the previous rule usable.
+             let normalized = validate_candidate(instance, &candidate)?;
+             let runtime = runtime_config_from_normalized(&normalized);
+-            #[cfg(feature = "proxy-smoltcp-stack")]
++            #[cfg(feature = "gateway-adapters")]
+             let prepared = instance.prepare_port_forwards(&runtime).await?;
+             persist_candidate_if_changed(instance, &config, &candidate, persistence).await?;
+             instance
+                 .commit_runtime_config_under_operation(
+                     runtime,
+-                    #[cfg(feature = "proxy-smoltcp-stack")]
++                    #[cfg(feature = "gateway-adapters")]
+                     prepared,
+                     || config.replace_from_snapshot(&candidate),
+                 )
 diff --git a/easytier/Cargo.toml b/easytier/Cargo.toml
-index 5ae54df..fdfe5ac 100644
+index c9a9dbf..fc0c05e 100644
 --- a/easytier/Cargo.toml
 +++ b/easytier/Cargo.toml
-@@ -98,9 +98,8 @@ rustls = { workspace = true, features = [
+@@ -99,9 +99,8 @@ rustls = { workspace = true, features = [
  
  # for websocket
  tokio-websockets = { version = "0.13.2", git = "https://github.com/EasyTier/tokio-websockets", optional = true, features = [
@@ -486,10 +542,10 @@ index 5ae54df..fdfe5ac 100644
      "fastrand",
      "ring",
  ] }
-@@ -367,19 +366,23 @@ ring-crypto = ["easytier-core/ring-crypto"]
- tun = ["dep:tun", "linux-netlink"]
+@@ -384,19 +383,23 @@ tun = ["dep:tun", "dep:smoltcp", "linux-netlink", "tokio/rt-multi-thread"]
  linux-netlink = ["dep:netlink-sys"]
  proxy-cidr-monitor = ["easytier-core/proxy-cidr-monitor"]
+ system-proxy = ["reqwest/system-proxy"]
 -websocket = [
 +websocket-client = [
      "dep:tokio-websockets",
@@ -627,7 +683,7 @@ index c9245dc..3e5eba5 100644
  impl ServerProtocolUpgrader<RuntimeTcpSocket> for WebSocketAdapter {
      fn supports_scheme(&self, scheme: &str) -> bool {
 diff --git a/easytier/src/tunnel/websocket.rs b/easytier/src/tunnel/websocket.rs
-index 9119717..cc0c123 100644
+index 113bc56..ad56085 100644
 --- a/easytier/src/tunnel/websocket.rs
 +++ b/easytier/src/tunnel/websocket.rs
 @@ -1,32 +1,50 @@
@@ -694,7 +750,7 @@ index 9119717..cc0c123 100644
  fn trusted_proxy_contains(ip: IpAddr) -> bool {
      TRUSTED_PROXIES.iter().any(|cidr| match (cidr, ip) {
          (IpCidr::V4(cidr), IpAddr::V4(ip)) => cidr.contains(&ip),
-@@ -219,6 +238,7 @@ fn get_verifying_tls_client_config() -> Result<rustls::ClientConfig, TunnelError
+@@ -214,6 +233,7 @@ fn get_verifying_tls_client_config() -> Result<rustls::ClientConfig, TunnelError
      Ok(config)
  }
  
@@ -702,7 +758,7 @@ index 9119717..cc0c123 100644
  fn get_insecure_tls_cert<'a>() -> (
      Vec<rustls::pki_types::CertificateDer<'a>>,
      rustls::pki_types::PrivateKeyDer<'a>,
-@@ -230,6 +250,7 @@ fn get_insecure_tls_cert<'a>() -> (
+@@ -225,6 +245,7 @@ fn get_insecure_tls_cert<'a>() -> (
      (vec![cert_der], private_key.into())
  }
  
@@ -710,7 +766,7 @@ index 9119717..cc0c123 100644
  pub(crate) async fn upgrade_accepted<S>(
      stream: S,
      local_url: url::Url,
-@@ -296,6 +317,7 @@ where
+@@ -295,6 +316,7 @@ where
      )))
  }
  
@@ -718,7 +774,7 @@ index 9119717..cc0c123 100644
  fn socket_url(scheme: &str, addr: SocketAddr) -> url::Url {
      let mut url = url::Url::parse(&format!("{scheme}://0.0.0.0"))
          .expect("WebSocket transport scheme should be a valid URL scheme");
-@@ -304,6 +326,7 @@ fn socket_url(scheme: &str, addr: SocketAddr) -> url::Url {
+@@ -303,6 +325,7 @@ fn socket_url(scheme: &str, addr: SocketAddr) -> url::Url {
      url
  }
  
@@ -726,7 +782,7 @@ index 9119717..cc0c123 100644
  #[derive(Debug)]
  pub struct WsTunnelListener {
      addr: url::Url,
-@@ -311,6 +334,7 @@ pub struct WsTunnelListener {
+@@ -310,6 +333,7 @@ pub struct WsTunnelListener {
      socket_mark: Option<u32>,
  }
  
@@ -734,7 +790,7 @@ index 9119717..cc0c123 100644
  impl WsTunnelListener {
      pub fn new(addr: url::Url) -> Self {
          WsTunnelListener {
-@@ -365,6 +389,7 @@ impl WsTunnelListener {
+@@ -364,6 +388,7 @@ impl WsTunnelListener {
      }
  }
  
